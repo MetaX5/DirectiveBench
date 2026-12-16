@@ -56,9 +56,20 @@ current with `main`, and CI is green. The PR is not merged by this run.
 - Docs-only change: Prettier ignores `.ai` and `*.md`; relative links in the new and changed
   files were checked with a script.
 
+4. `om-backlog` for §22: dedupe searched the tracker by id (`E05-`) and by eight phrasings
+   (workflow benchmark, instruction set, simulated tools, stage timeline, benchmark snapshot,
+   skill chain, schema v2, the profile name): only #124 (E05-T01, the spec issue) and #14 (E05)
+   match; E05-S01 to E05-S07 are new. Tree drafted; nothing filed (see below).
+
 ## Problems and deviations
 
-None yet.
+- §22 backlog not filed. `om-backlog` is interactive only: step 4 and `SDLC.md` (the product
+  owner confirms the backlog tree before it is filed) need the user's own confirmation of the
+  whole tree, which a delegated run cannot give. Also, epic #14 carries
+  `Backlog source: .ai/specs/product-brief.md`; the skill's identity rules forbid writing this
+  source's stories into another source's epic checklist without the user resolving the mapping
+  (options: adopt #14 for SPEC-127's stories, or open a new SPEC-127 epic that references #14).
+  The spec's §22 records the state.
 
 ## Lessons recorded
 
@@ -67,3 +78,4 @@ None.
 ## Follow-ups
 
 - Maintainer: review ADR-0016 (Proposed) and approve SPEC-127 when ready.
+- Product owner: confirm the §22 tree and its parent epic, then run `om-backlog .ai/specs/2026-11-19-repository-workflow-benchmarks.md` interactively.

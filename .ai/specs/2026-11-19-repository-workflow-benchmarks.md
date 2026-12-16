@@ -558,6 +558,10 @@ schedules S3.
 Bounded follow-on issues (proposed ids; none exists yet), to be filed with `om-backlog` against this spec only after the
 maintainer confirms Phase 0. Ids continue E05 (#14, Later).
 
+Phase 0 is confirmed (D10, ADR-0016), so E05-T02 is complete with PR #298 and is not filed. The
+stories were deduplicated against the tracker on 2026-12-16 (no existing issue covers them) and
+wait for the product owner to confirm the tree and its parent epic before `om-backlog` files them.
+
 | Id | Title | Depends on | Non-goals |
 | --- | --- | --- | --- |
 | E05-T02 | Decide the workflow benchmark defaults Q1–Q8 (proposed D10) and record an ADR for the simulated-tools profile | — | no implementation |
