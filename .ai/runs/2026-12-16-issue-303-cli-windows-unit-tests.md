@@ -3,7 +3,7 @@ title: Make the apps/cli unit tests pass on windows-latest and gate them (issue 
 date: 2026-12-16
 agent: Claude Code / claude-opus-5-5
 trigger: issue #303, om-auto-fix-issue
-status: in-progress
+status: completed
 branch: fix/issue-303-cli-windows-unit-tests
 specs: [SPEC-012]
 ---
@@ -53,16 +53,36 @@ the test and is listed in the PR, and no product behaviour is skipped where it c
 
 - `pnpm --filter directivebench test` (macOS, Node 24): 218 passed, 100% statements, branches,
   functions and lines.
-- Windows CI: pending (see the PR).
+- `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm verify:pack` (macOS):
+  pass.
+- `pnpm test` (macOS, local): every package passes except two `runner` tests in
+  `hosted-repository-tls.test.ts` (local TLS/git environment; `runner` is untouched here and the
+  same tests pass in the PR's Linux `Unit tests (100% coverage)` job).
+- PR #317, [run 49901868949](https://github.com/MetaX5/DirectiveBench/actions/runs/49901868949):
+  `Unit tests (Windows)` passed, its gated step now including `directivebench` (164 passed,
+  54 skipped: 36 skipped before plus the 18 skips listed in the PR). Linux 100% coverage, oldest
+  Node, build and pack, e2e, Storybook and CodeQL passed.
+- Red first: the same job on `main` (run 49871470143) failed 31 `apps/cli` tests, among them the
+  `EPERM` of the leaked database.
+- Not verified: a real Windows machine.
 
 ## Problems and deviations
 
-None yet.
+- `Lint, format, typecheck, audit` fails on `pnpm audit --prod`: a new moderate advisory for
+  `semver` < 6.3.2 (GHSA-rfgr-cjwv-66j6) reached through `next > styled-jsx > @babel/core`. It
+  fails every branch today and is unrelated to this change; it is left out of this PR (a
+  dependency override belongs in its own change).
+- The issue is labelled `feature`, the run took the bug chain (see Decisions).
 
 ## Lessons recorded
 
-Pending.
+- Updated `.ai/lessons/2026-11-19-tests-must-run-on-windows-too.md` (issue 303 section) and its
+  index line: open SQLite connections lock the file, NTFS ids make `ino + 1 === ino`, a path below
+  a file gives `ENOENT`, Windows starts no fake shell script.
 
 ## Follow-ups
 
-Pending.
+- #301 (`runner`) stays in the non-gated Windows step.
+- The `semver` audit advisory (above) needs its own fix.
+- The export compares `ino` as a JavaScript number; NTFS ids above 2^53 lose precision. Comparing
+  with `lstat(..., { bigint: true })` would make the identity checks exact on Windows.

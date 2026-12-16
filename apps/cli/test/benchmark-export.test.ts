@@ -34,9 +34,9 @@ import {
 import { demoCommand } from '../src/commands';
 import { CliError, ExitCode } from '../src/runtime';
 
-// Every `mkdir`, `open`, `lstat` and `realpath` of the export passes through `fsHooks.before`, and every
-// `lstat` result through `fsHooks.afterLstat`, so a test can make one fail or win a race at an
-// exact point (lesson 2026-10-21: simulate errors the code cannot repair).
+// Every `mkdir`, `open`, `lstat` and `realpath` of the export passes through `fsHooks.before`,
+// and every `lstat` result through `fsHooks.afterLstat`, so a test can make one fail or win a race
+// at an exact point (lesson 2026-10-21: simulate errors the code cannot repair).
 const fsHooks = vi.hoisted(() => ({
   before: null as null | ((op: 'mkdir' | 'open' | 'lstat' | 'realpath', path: string) => void),
   afterLstat: null as null | ((path: string, stats: Stats) => void),
