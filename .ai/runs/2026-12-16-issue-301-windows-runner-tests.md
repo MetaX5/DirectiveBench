@@ -3,7 +3,7 @@ title: Make packages/runner pass on windows-latest and gate it (issue 301)
 date: 2026-12-16
 agent: Claude Code / claude-opus-5-5 (om-auto-fix-issue)
 trigger: issue #301, om-auto-fix-issue 301
-status: in-progress
+status: completed
 branch: fix/issue-301-windows-runner-tests
 specs: [SPEC-012]
 ---
@@ -100,8 +100,21 @@ Windows CI on the first commit `eb62969` (run 49902763683):
 | 1, job 153794124685 | gated step: core 342 (+12 skipped), adapters 285 (+123), database 392, engine 463 (+79), web 686 passed; runner 242 passed, 81 skipped, **1 failed**: the lifecycle timeout above. All 25 failures of #301 pass |
 | 2, job 153806284591 (re-run) | slow runner: runner 235 passed, 8 failed (the lifecycle test again, 7 real-git timeouts and EPERM cleanup after them) |
 
+Windows CI on `f6def6d` (run 49915778480): ✅ twice (jobs 153840925089 and 153857495813), gated
+step core 342 (+12), adapters 285 (+123), database 392, engine 463 (+79), web 686, **runner 244
+passed, 81 skipped**. Every other job passes except `Lint, format, typecheck, audit`: `pnpm audit
+--prod` (semver GHSA-rfgr-cjwv-66j6), failing the same way on `main`, fixed by PR #319.
+
+**Not verified:** a real Windows machine; the fake-git tests and the chmod tests on Windows
+(skipped there); that 750 ms of retries always covers the Windows file hold (one failure seen,
+none in two runs after the fix).
+
 ## Problems and deviations
 
+- The worktree under `.ai/tmp/om-auto-fix-issue/` was deleted by another process mid-run; it was
+  recreated at `.ai/tmp/issue-301/wt` from the pushed branch (nothing lost).
+- My first look at older Windows runs read empty logs and suggested the lifecycle test never
+  failed; the real logs showed durations of 0.4 to 2.7 s, so the claim was withdrawn.
 - Locally (macOS) the two `hosted-repository-tls.test.ts` tests fail before and after the change:
   the system git uses LibreSSL 3.3.6 (`tlsv1 alert decode error`). CI's git is unaffected.
 
@@ -110,6 +123,8 @@ Windows CI on the first commit `eb62969` (run 49902763683):
 - [2026-12-16-windows-home-is-userprofile](../lessons/2026-12-16-windows-home-is-userprofile.md)
 
 ## Follow-ups
+
+- Merge `main` into the branch once PR #319 (audit) lands, then re-review.
 
 - Hosted cache privacy on Windows: `chmod 0700` is a no-op there; the cache relies on the
   profile's ACL. Not part of #301.
