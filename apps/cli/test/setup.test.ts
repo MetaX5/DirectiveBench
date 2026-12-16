@@ -78,7 +78,7 @@ describe('initialize', () => {
     await expectCliError(
       initialize(join(file, 'data'), migrationsDir),
       ExitCode.DataDir,
-      /^Data directory .*not-a-dir\/data is not writable: /,
+      /^Data directory .*not-a-dir[\\/]data is not writable: /,
     );
   });
 
@@ -88,10 +88,23 @@ describe('initialize', () => {
     await expectCliError(initialize(root, migrationsDir), ExitCode.Usage, /is not valid JSON/);
   });
 
-  it('reports database initialisation failures', async () => {
+  it('reports database initialisation failures and closes the database it opened', async () => {
     const root = tempDir();
     await expectCliError(
       initialize(root, join(root, 'no-migrations')),
+      ExitCode.DataDir,
+      /^Database initialisation failed: /,
+    );
+    // The connection is closed: Windows refuses to remove an open database file, so afterEach
+    // fails there (EPERM) when initialize leaks it (issue 303).
+    expect(existsSync(dataDirLayout(root).database)).toBe(true);
+  });
+
+  it('reports a database that cannot be opened', async () => {
+    const root = tempDir();
+    mkdirSync(dataDirLayout(root).database);
+    await expectCliError(
+      initialize(root, migrationsDir),
       ExitCode.DataDir,
       /^Database initialisation failed: /,
     );

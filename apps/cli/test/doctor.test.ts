@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, parse } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CLAUDE_AUTH_STATUS_ARGS,
@@ -45,6 +45,12 @@ interface Check {
   detail: string;
   hint?: string;
 }
+
+// The fake `git` and `claude` are POSIX shell scripts. Windows starts neither them nor a `.cmd`
+// without a shell (Node refuses `.cmd`/`.bat` there since CVE-2024-27980), so the tests that run
+// a fake are POSIX-only, as in `@directivebench/agent-adapters` (issue 302). Linux and macOS cover
+// them; on Windows the checks that need no fake still run (issue 303).
+const withFakeExecutables = it.skipIf(process.platform === 'win32');
 
 const tempDirs: string[] = [];
 const servers: Server[] = [];
@@ -153,7 +159,7 @@ afterEach(async () => {
 });
 
 describe('doctor', () => {
-  it('reports a healthy installation in text form', async () => {
+  withFakeExecutables('reports a healthy installation in text form', async () => {
     const dataDir = await initialisedDataDir();
     vi.stubEnv('DIRECTIVEBENCH_PORT', String(await freePort()));
     vi.mocked(resolveAssets).mockReturnValue(packagedAssets());
@@ -294,10 +300,12 @@ describe('doctor', () => {
         hint: UNKNOWN_HINT,
       });
       const linked = `${createId('repo')}.git`;
+      // NTFS refuses `"` and line breaks in file names; Windows checks the quoting with `'`.
+      const odd = process.platform === 'win32' ? "a 'quoted' name" : 'a "quoted"\nname';
       actualFs.symlinkSync(tempDir(), join(repos, linked));
-      actualFs.writeFileSync(join(repos, 'a "quoted"\nname'), '');
+      actualFs.writeFileSync(join(repos, odd), '');
       plant(dataDir, 'b', 'c', 'd', `${createId('repo')}.git`);
-      const unknown = ['a "quoted"\nname', 'b', 'c', 'd', linked, 'notes'].sort();
+      const unknown = [odd, 'b', 'c', 'd', linked, 'notes'].sort();
       expect(await hostedCache(dataDir)).toEqual({
         name: 'hosted-cache',
         status: 'warn',
@@ -353,7 +361,7 @@ describe('doctor', () => {
       return { check: find(checks, 'git'), git: join(bin, 'git') };
     }
 
-    it.each([
+    withFakeExecutables.each([
       'git version 2.44.0',
       'git version 2.53.0 (Apple Git-154)',
       'git version 2.45.1.windows.1',
@@ -367,17 +375,20 @@ describe('doctor', () => {
       });
     });
 
-    it.each(['git version 2.43.7', 'git version 1.99.0'])('warns about %s', async (output) => {
-      const { check, git } = await gitCheck(output);
-      expect(check).toEqual({
-        name: 'git',
-        status: 'warn',
-        detail: `${output} (${git}); hosted repositories: no (git 2.44 or newer required)`,
-        hint: 'Update git to 2.44 or newer to register GitHub repositories; local repositories are not affected.',
-      });
-    });
+    withFakeExecutables.each(['git version 2.43.7', 'git version 1.99.0'])(
+      'warns about %s',
+      async (output) => {
+        const { check, git } = await gitCheck(output);
+        expect(check).toEqual({
+          name: 'git',
+          status: 'warn',
+          detail: `${output} (${git}); hosted repositories: no (git 2.44 or newer required)`,
+          hint: 'Update git to 2.44 or newer to register GitHub repositories; local repositories are not affected.',
+        });
+      },
+    );
 
-    it('warns when the version cannot be read or parsed', async () => {
+    withFakeExecutables('warns when the version cannot be read or parsed', async () => {
       const failed = await gitCheck('git version 2.53.0', 1);
       expect(failed.check).toMatchObject({
         status: 'warn',
@@ -436,7 +447,7 @@ describe('doctor', () => {
     });
   });
 
-  it('warns when Claude Code is installed but no auth mode is ready', async () => {
+  withFakeExecutables('warns when Claude Code is installed but no auth mode is ready', async () => {
     const bin = tempDir();
     actualFs.writeFileSync(
       join(bin, 'claude'),
@@ -470,24 +481,27 @@ describe('doctor', () => {
   });
 
   // Issue 204: every readiness warning names the next step (SPEC-009 §4), in both output forms.
-  it('prints a remediation hint under each readiness warning in text form', async () => {
-    const bin = tempDir();
-    actualFs.writeFileSync(
-      join(bin, 'claude'),
-      fakeClaudeScript('2.1.302 (Claude Code)', `echo '{"loggedIn":false}'; exit 1`),
-      { mode: 0o755 },
-    );
-    vi.stubEnv('PATH', bin);
-    const { lines } = await runDoctor(await initialisedDataDir(), false);
-    const subscription = lines.findIndex((l) =>
-      l.startsWith('warn  agent:claude-code:subscription'),
-    );
-    expect(lines[subscription + 1]).toBe(`      → ${SUBSCRIPTION_LOGIN_HINT}`);
-    const apiKey = lines.findIndex((l) => l.startsWith('warn  agent:claude-code:api-key'));
-    expect(lines[apiKey + 1]).toBe(`      → ${API_KEY_HINT}`);
-  });
+  withFakeExecutables(
+    'prints a remediation hint under each readiness warning in text form',
+    async () => {
+      const bin = tempDir();
+      actualFs.writeFileSync(
+        join(bin, 'claude'),
+        fakeClaudeScript('2.1.302 (Claude Code)', `echo '{"loggedIn":false}'; exit 1`),
+        { mode: 0o755 },
+      );
+      vi.stubEnv('PATH', bin);
+      const { lines } = await runDoctor(await initialisedDataDir(), false);
+      const subscription = lines.findIndex((l) =>
+        l.startsWith('warn  agent:claude-code:subscription'),
+      );
+      expect(lines[subscription + 1]).toBe(`      → ${SUBSCRIPTION_LOGIN_HINT}`);
+      const apiKey = lines.findIndex((l) => l.startsWith('warn  agent:claude-code:api-key'));
+      expect(lines[apiKey + 1]).toBe(`      → ${API_KEY_HINT}`);
+    },
+  );
 
-  it.each([
+  withFakeExecutables.each([
     {
       code: 'auth-expired',
       version: '2.1.302 (Claude Code)',
@@ -525,58 +539,64 @@ describe('doctor', () => {
     },
   );
 
-  it('gives a failing version command the version hint, not only an update', async () => {
-    const bin = tempDir();
-    actualFs.writeFileSync(
-      join(bin, 'claude'),
-      '#!/bin/sh\nif [ "$1" = --version ]; then exit 1; fi\nexit 1\n',
-      { mode: 0o755 },
-    );
-    vi.stubEnv('PATH', bin);
-    const { checks } = await runDoctor(await initialisedDataDir());
-    for (const mode of ['subscription', 'api-key']) {
-      expect(find(checks, `agent:claude-code:${mode}`)).toMatchObject({
-        status: 'warn',
-        detail:
-          'not ready (version-unsupported): Could not read the Claude Code version from `claude --version`.',
-        hint: VERSION_HINT,
-      });
-    }
-  });
+  withFakeExecutables(
+    'gives a failing version command the version hint, not only an update',
+    async () => {
+      const bin = tempDir();
+      actualFs.writeFileSync(
+        join(bin, 'claude'),
+        '#!/bin/sh\nif [ "$1" = --version ]; then exit 1; fi\nexit 1\n',
+        { mode: 0o755 },
+      );
+      vi.stubEnv('PATH', bin);
+      const { checks } = await runDoctor(await initialisedDataDir());
+      for (const mode of ['subscription', 'api-key']) {
+        expect(find(checks, `agent:claude-code:${mode}`)).toMatchObject({
+          status: 'warn',
+          detail:
+            'not ready (version-unsupported): Could not read the Claude Code version from `claude --version`.',
+          hint: VERSION_HINT,
+        });
+      }
+    },
+  );
 
   // `auth-missing` also stands for a probe that gave no readable status and for a key that is set
   // but unusable; the hint must fit those details too and never echo the key.
-  it('gives a failing probe and an unusable API key a hint that fits them', async () => {
-    const plantedKey = 'sk-ant-planted-multiline-key-0123456789\nsecond-line';
-    vi.stubEnv('ANTHROPIC_API_KEY', plantedKey);
-    const bin = tempDir();
-    actualFs.writeFileSync(
-      join(bin, 'claude'),
-      // Logged in, but the probe itself fails: the hint must not only point at `/login`.
-      fakeClaudeScript(
-        '2.1.302 (Claude Code)',
-        `echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 3`,
-      ),
-      { mode: 0o755 },
-    );
-    vi.stubEnv('PATH', bin);
-    const { checks, lines } = await runDoctor(await initialisedDataDir());
-    expect(find(checks, 'agent:claude-code:subscription')).toMatchObject({
-      status: 'warn',
-      detail:
-        'not ready (auth-missing): Login not confirmed: `claude auth status` gave no readable status (exit 3).',
-      hint: SUBSCRIPTION_LOGIN_HINT,
-    });
-    expect(find(checks, 'agent:claude-code:api-key')).toMatchObject({
-      status: 'warn',
-      detail:
-        'not ready (auth-missing): API Key Mode needs an ANTHROPIC_API_KEY of at least 8 characters on one line.',
-      hint: API_KEY_HINT,
-    });
-    const output = lines.join('\n');
-    expect(output).not.toContain('sk-ant-planted-multiline-key');
-    expect(output).not.toContain('second-line');
-  });
+  withFakeExecutables(
+    'gives a failing probe and an unusable API key a hint that fits them',
+    async () => {
+      const plantedKey = 'sk-ant-planted-multiline-key-0123456789\nsecond-line';
+      vi.stubEnv('ANTHROPIC_API_KEY', plantedKey);
+      const bin = tempDir();
+      actualFs.writeFileSync(
+        join(bin, 'claude'),
+        // Logged in, but the probe itself fails: the hint must not only point at `/login`.
+        fakeClaudeScript(
+          '2.1.302 (Claude Code)',
+          `echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 3`,
+        ),
+        { mode: 0o755 },
+      );
+      vi.stubEnv('PATH', bin);
+      const { checks, lines } = await runDoctor(await initialisedDataDir());
+      expect(find(checks, 'agent:claude-code:subscription')).toMatchObject({
+        status: 'warn',
+        detail:
+          'not ready (auth-missing): Login not confirmed: `claude auth status` gave no readable status (exit 3).',
+        hint: SUBSCRIPTION_LOGIN_HINT,
+      });
+      expect(find(checks, 'agent:claude-code:api-key')).toMatchObject({
+        status: 'warn',
+        detail:
+          'not ready (auth-missing): API Key Mode needs an ANTHROPIC_API_KEY of at least 8 characters on one line.',
+        hint: API_KEY_HINT,
+      });
+      const output = lines.join('\n');
+      expect(output).not.toContain('sk-ant-planted-multiline-key');
+      expect(output).not.toContain('second-line');
+    },
+  );
 
   describe('agentReadinessHint (issue 204)', () => {
     // A Record over the union fails to type-check when SPEC-203 §9 gains a code without a hint row.
@@ -630,23 +650,30 @@ describe('doctor', () => {
     });
   });
 
-  it('reports an unsupported version for every mode and never prints the API key', async () => {
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-planted-doctor-key');
-    const bin = tempDir();
-    actualFs.writeFileSync(join(bin, 'claude'), fakeClaudeScript('2.1.0 (Claude Code)', 'exit 1'), {
-      mode: 0o755,
-    });
-    vi.stubEnv('PATH', bin);
-    const { checks, lines } = await runDoctor(await initialisedDataDir());
-    expect(find(checks, 'agent:claude-code:api-key')).toEqual({
-      name: 'agent:claude-code:api-key',
-      status: 'warn',
-      detail:
-        'not ready (version-unsupported): Claude Code 2.1.0 is older than the minimum 2.1.259; update it.',
-      hint: VERSION_HINT,
-    });
-    expect(lines.join('\n')).not.toContain('sk-ant-planted-doctor-key');
-  });
+  withFakeExecutables(
+    'reports an unsupported version for every mode and never prints the API key',
+    async () => {
+      vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-planted-doctor-key');
+      const bin = tempDir();
+      actualFs.writeFileSync(
+        join(bin, 'claude'),
+        fakeClaudeScript('2.1.0 (Claude Code)', 'exit 1'),
+        {
+          mode: 0o755,
+        },
+      );
+      vi.stubEnv('PATH', bin);
+      const { checks, lines } = await runDoctor(await initialisedDataDir());
+      expect(find(checks, 'agent:claude-code:api-key')).toEqual({
+        name: 'agent:claude-code:api-key',
+        status: 'warn',
+        detail:
+          'not ready (version-unsupported): Claude Code 2.1.0 is older than the minimum 2.1.259; update it.',
+        hint: VERSION_HINT,
+      });
+      expect(lines.join('\n')).not.toContain('sk-ant-planted-doctor-key');
+    },
+  );
 
   it('prints no readiness lines for an agent that is not installed', async () => {
     vi.stubEnv('PATH', tempDir());
@@ -801,12 +828,13 @@ describe('doctor', () => {
 
   it('fails when no ancestor of a missing data directory is writable', async () => {
     const dataDir = join(tempDir(), 'missing', 'data');
+    const root = parse(dataDir).root; // `/`, or the drive root such as `C:\` on Windows
     // Every ancestor, even the filesystem root, is reported missing: the search must stop there.
     vi.mocked(fs.existsSync).mockImplementation((path) =>
       dataDir.startsWith(String(path)) ? false : actualFs.existsSync(path),
     );
     vi.mocked(fs.accessSync).mockImplementation((path, mode) => {
-      if (path === '/') throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      if (path === root) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
       actualFs.accessSync(path, mode);
     });
 
@@ -816,7 +844,7 @@ describe('doctor', () => {
     expect(find(checks, 'data-dir')).toEqual({
       name: 'data-dir',
       status: 'fail',
-      detail: `${dataDir} cannot be created: / is not writable`,
+      detail: `${dataDir} cannot be created: ${root} is not writable`,
       hint: 'Choose a writable location with --data-dir / DIRECTIVEBENCH_DATA_DIR.',
     });
   });

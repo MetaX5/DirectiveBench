@@ -83,7 +83,7 @@ describe('resolveAssets', () => {
       migrationsDir: join(here, 'migrations'),
       examplesDir: join(here, 'examples'),
     });
-    expect(assets.nextBin).toMatch(/next\/dist\/bin\/next$/);
+    expect(assets.nextBin).toMatch(/next[\\/]dist[\\/]bin[\\/]next$/);
   });
 
   it('fails with a runtime error when neither layout is present', () => {
