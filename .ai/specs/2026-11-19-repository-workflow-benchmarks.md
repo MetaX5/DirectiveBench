@@ -3,9 +3,9 @@ id: SPEC-127
 title: Repository workflow benchmarks and skill chains (S3, D02)
 status: draft
 created: 2026-11-19
-updated: 2026-11-19
+updated: 2026-12-16
 category: feature
-related: [SPEC-118, SPEC-203, SPEC-107, SPEC-108, SPEC-110, SPEC-111, SPEC-112, SPEC-113, SPEC-123, SPEC-014, ADR-0005, ADR-0007, ADR-0015]
+related: [SPEC-118, SPEC-203, SPEC-107, SPEC-108, SPEC-110, SPEC-111, SPEC-112, SPEC-113, SPEC-123, SPEC-014, ADR-0005, ADR-0007, ADR-0015, ADR-0016]
 ---
 
 # SPEC-127 — Repository workflow benchmarks and skill chains (S3, D02)
@@ -464,30 +464,33 @@ will be designed with the design system when Phase 4 starts.
 
 ## 18. Open questions
 
-Resolved with autonomous defaults below; each must be confirmed or changed by the maintainer
-(owner: Mateusz Minkiewicz) **before implementation starts**. Merging this draft does not approve
-them.
+Resolved with autonomous defaults below. **All eight were confirmed as proposed by the
+maintainer (Mateusz Minkiewicz) on PR #298 on 2026-11-20**, recorded as
+[D10](research/decisions/D10-workflow-benchmark-defaults.md); Q5 is also recorded as
+[ADR-0016](../decisions/0016-simulated-outside-tools-under-a-restricted-shell-profile.md). No open
+question remains. This spec stays a draft until the maintainer approves it.
 
 ## Resolved assumptions (autonomous defaults)
 
 | # | Question | Applied default | Why | Confirm? |
 | --- | --- | --- | --- | --- |
-| Q1 | One agent session for the whole workflow, or one per stage? | One new session per stage in one shared workspace; no conversation resume. | Reuses the one-session adapter contract, makes per-stage provenance and checks possible, and state crossing only through files is observable and fair. A single session hides stage boundaries; resume adds adapter surface. | reversible |
-| Q2 | How do variants differ in an instruction set? | Exactly one varying member (candidate vs another version or `none`); all others fixed. | Keeps verdicts attributable to one artifact, matching S1's A/B semantics; whole-set comparisons can come later. | reversible |
-| Q3 | Where does the pinned repository come from at run time? | Always a fixture folder; a separate `benchmark snapshot` command writes one from a registered repository at a commit, excluding agent configuration and recording exclusions. | No new runtime file source, no relaxation of FR-118-06, the pinned files are versioned with the suite. | reversible |
-| Q4 | How are human approvals modelled? | Gates at stage boundaries with scripted per-case decisions (approve, deny with reason, interrupt) delivered as a fixed notice in the next stage's prompt. | Deterministic and comparable; live approvals would make runs unrepeatable, and print mode has no in-session approval. | reversible |
-| Q5 | How are outside effects simulated safely? | Generated stub commands with scripted answers and a call ledger, allowed only under a new `edit-and-simulated-tools` profile that permits no other shell command; never combined with `edit-and-shell`. Offered for `claude-code` only after the live check AC-12 passes. | Lets unchanged skills call their usual command names without real writes. It adds a new execution profile whose safety rests on Claude Code's Bash rule matching, which is unverified. | ⚠ NEEDS HUMAN CONFIRMATION |
-| Q6 | Split into separate specs (instruction sets; staged workflows; simulated tools; snapshot command)? | One spec, delivered in phases; Phase 1 (sets + stages on the mock agent) is independently shippable. | The pieces share one format, one key and one results model. The fresh-context review recommended splitting out simulated tools with their profile (it needs an ADR and a live check) and the snapshot command (no shared runtime); the maintainer should choose. | reversible |
-| Q7 | Format change: additive v1 fields or `schemaVersion: 2`? | `schemaVersion: 2` with a pure v1→v2 migration. | A `workflow` case is not a v1 case; an explicit version stops an older DirectiveBench from misreading a workflow suite. | reversible |
-| Q8 | Does this change D08's order? | No. S1 stays first; S3 work starts only when the maintainer schedules it. | Issue non-goal; changing priority needs a maintainer decision. | reversible |
+| Q1 | One agent session for the whole workflow, or one per stage? | One new session per stage in one shared workspace; no conversation resume. | Reuses the one-session adapter contract, makes per-stage provenance and checks possible, and state crossing only through files is observable and fair. A single session hides stage boundaries; resume adds adapter surface. | confirmed 2026-11-20 (D10) |
+| Q2 | How do variants differ in an instruction set? | Exactly one varying member (candidate vs another version or `none`); all others fixed. | Keeps verdicts attributable to one artifact, matching S1's A/B semantics; whole-set comparisons can come later. | confirmed 2026-11-20 (D10) |
+| Q3 | Where does the pinned repository come from at run time? | Always a fixture folder; a separate `benchmark snapshot` command writes one from a registered repository at a commit, excluding agent configuration and recording exclusions. | No new runtime file source, no relaxation of FR-118-06, the pinned files are versioned with the suite. | confirmed 2026-11-20 (D10) |
+| Q4 | How are human approvals modelled? | Gates at stage boundaries with scripted per-case decisions (approve, deny with reason, interrupt) delivered as a fixed notice in the next stage's prompt. | Deterministic and comparable; live approvals would make runs unrepeatable, and print mode has no in-session approval. | confirmed 2026-11-20 (D10) |
+| Q5 | How are outside effects simulated safely? | Generated stub commands with scripted answers and a call ledger, allowed only under a new `edit-and-simulated-tools` profile that permits no other shell command; never combined with `edit-and-shell`. Offered for `claude-code` only after the live check AC-12 passes. | Lets unchanged skills call their usual command names without real writes. It adds a new execution profile whose safety rests on Claude Code's Bash rule matching, which is unverified. | confirmed 2026-11-20 (D10, ADR-0016); the `claude-code` gate on AC-12 stays |
+| Q6 | Split into separate specs (instruction sets; staged workflows; simulated tools; snapshot command)? | One spec, delivered in phases; Phase 1 (sets + stages on the mock agent) is independently shippable. | The pieces share one format, one key and one results model. The fresh-context review recommended splitting out simulated tools with their profile (it needs an ADR and a live check) and the snapshot command (no shared runtime); the maintainer should choose. | confirmed 2026-11-20 (D10) |
+| Q7 | Format change: additive v1 fields or `schemaVersion: 2`? | `schemaVersion: 2` with a pure v1→v2 migration. | A `workflow` case is not a v1 case; an explicit version stops an older DirectiveBench from misreading a workflow suite. | confirmed 2026-11-20 (D10) |
+| Q8 | Does this change D08's order? | No. S1 stays first; S3 work starts only when the maintainer schedules it. | Issue non-goal; changing priority needs a maintainer decision. | confirmed 2026-11-20 (D10) |
 
 ## Decisions in play
 
 - Relies on D02 (single skills and chains, active), D04 (repositories are the source), D08 (S1
   first; S3 later) and D09 (a suite must discriminate before version verdicts count; applies to
   workflow suites unchanged: a `none` run of the varying member comes first).
-- Supersedes none. Q5 introduces a new execution profile; when confirmed it needs an ADR (owner:
-  maintainer) because it widens the agent's tool surface relative to `edit-only`.
+- Records D10 (the defaults Q1 to Q8, confirmed 2026-11-20). Supersedes none. Q5 introduces a
+  new execution profile that widens the agent's tool surface relative to `edit-only`; its
+  rationale is [ADR-0016](../decisions/0016-simulated-outside-tools-under-a-restricted-shell-profile.md).
 
 ## 19. Future extensions
 
@@ -509,12 +512,15 @@ them.
 ## 21. Phasing and implementation plan
 
 Each phase is independently shippable and leaves the app working. Phases 1 and 2 need no real
-agent. Nothing starts before the maintainer confirms the resolved assumptions and schedules S3.
+agent. The resolved assumptions are confirmed (D10); nothing starts before the maintainer
+schedules S3.
 
 ### Phase 0: Decisions (maintainer)
 
 1. Confirm or change Q1–Q8; record the outcome as a decision (proposed id D10) in the product brief and, for
-   Q5, an ADR.
+   Q5, an ADR. **Done:** confirmed 2026-11-20 on PR #298, recorded as
+   [D10](research/decisions/D10-workflow-benchmark-defaults.md) and
+   [ADR-0016](../decisions/0016-simulated-outside-tools-under-a-restricted-shell-profile.md).
 
 ### Phase 1: Format and instruction sets (mock agent)
 
