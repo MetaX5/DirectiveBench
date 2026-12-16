@@ -53,6 +53,12 @@ vi.mock('../src/hosted-git', async (importOriginal) => {
 });
 
 const migrations = fileURLToPath(new URL('../../database/migrations', import.meta.url));
+/**
+ * Real git against fixture remotes, mostly through synchronous fixture commands: 1 to 2 s each on
+ * a Windows runner, up to 26 s on a slow one (issue #301), over vitest's 5 s default. Same limit
+ * as hosted-repository.test.ts (issue #232).
+ */
+const realGit = { timeout: 30_000 };
 const posixOnly = it.skipIf(process.platform === 'win32');
 // Root ignores directory permissions, so a read-only directory cannot make anything fail.
 const unprivilegedPosixOnly = it.skipIf(process.platform === 'win32' || process.getuid?.() === 0);
@@ -139,7 +145,7 @@ async function expectCacheFailure(
   });
 }
 
-describe('hosted registration with a cache that cannot be used', () => {
+describe('hosted registration with a cache that cannot be used', realGit, () => {
   unprivilegedPosixOnly(
     'rejects the URL with the fixed message when the cache cannot be created',
     async () => {
@@ -178,7 +184,7 @@ describe('hosted registration with a cache that cannot be used', () => {
   });
 });
 
-describe('hosted scan with a cache that cannot be used', () => {
+describe('hosted scan with a cache that cannot be used', realGit, () => {
   it('fails and records the error when the cache directories cannot be created', async () => {
     const repository = await registered(skills());
     rmSync(join(cacheDir(), 'repos'), { recursive: true });

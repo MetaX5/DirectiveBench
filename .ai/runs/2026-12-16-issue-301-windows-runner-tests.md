@@ -55,6 +55,23 @@ Root cause per failure (from the Windows log):
 
 Plus SPEC-012 §8 (runner gated) and a lesson.
 
+Second commit, after the PR's Windows job (see Verification):
+
+- `runner-lifecycle.test.ts` "treats any engine error after a cancellation request as a
+  cancellation": timed out at 5 s in both Windows attempts on this PR. On other branches it took
+  414 ms to 2.7 s on Windows (jobs 153790844980, 153796982166, 153642774703, 153639191260,
+  153806256597, 153687677483), so the tail was already close; it only surfaced because the runner
+  is now gated. The test requested the cancellation, then slept a fixed 50 ms with a 5 ms
+  heartbeat, which writes to SQLite on nearly every timer tick of the whole run. It now waits for
+  the runner's `cancel-observed` log entry, with a 50 ms heartbeat. Red check: with
+  `|| controller.signal.aborted` removed from `runner.ts` the test fails (`failed` instead of
+  `cancelled`).
+- `hosted-repository-cache-errors.test.ts`, `hosted-repository-limits.test.ts`: real-git tests
+  that blocked 18 to 26 s in synchronous fixture git on a slow Windows runner (re-run job
+  153806284591; the runner package took 196 s there against 77 to 94 s elsewhere), then failed
+  cleanup with EPERM. They get the 30 s real-git timeout `hosted-repository.test.ts` and
+  `hosted-branch.test.ts` already use (issue #232).
+
 ## Verification
 
 Local (macOS, Node 24, worktree):
@@ -66,7 +83,12 @@ Local (macOS, Node 24, worktree):
 | `pnpm build && pnpm verify:pack` | pass |
 | Red first | the 25 failures of Windows job 153682528504 on main@b4a9fdc |
 
-Windows CI: see the PR.
+Windows CI on the first commit `eb62969` (run 49902763683):
+
+| Attempt | Result |
+|---|---|
+| 1, job 153794124685 | gated step: core 342 (+12 skipped), adapters 285 (+123), database 392, engine 463 (+79), web 686 passed; runner 242 passed, 81 skipped, **1 failed**: the lifecycle timeout above. All 25 failures of #301 pass |
+| 2, job 153806284591 (re-run) | slow runner: runner 235 passed, 8 failed (the lifecycle test again, 7 real-git timeouts and EPERM cleanup after them) |
 
 ## Problems and deviations
 

@@ -738,14 +738,21 @@ describe('job failures', () => {
     const { payload, fixtureStore } = await importMini();
     const job = await enqueueBenchmarkJob(handle.db, payload);
     // Call 3 is the engine's final detection, after all agent runs completed.
+    const logger = recordingLogger();
     const adapter = new DetectHookAdapter(3, async () => {
       expect(await requestJobCancellation(handle.db, job.id)).toBe('running');
-      await delay(50); // several heartbeats observe the request and abort the job
+      // A heartbeat observes the request and aborts the job. Waiting for that instead of a fixed
+      // delay, with a heartbeat that does not write on every tick: a 5 ms heartbeat made this
+      // run take up to 2.7 s on Windows and time out twice (issue #301).
+      await waitFor(() =>
+        logger.entries.some((entry) => entry.fields?.event === 'cancel-observed'),
+      );
       throw new Error('detector unavailable');
     });
     const runner = createRunner(fixtureStore, {
       adapters: adapters(adapter),
-      heartbeatIntervalMs: 5,
+      heartbeatIntervalMs: 50,
+      logger,
     });
 
     const [result] = await runner.runUntilIdle();

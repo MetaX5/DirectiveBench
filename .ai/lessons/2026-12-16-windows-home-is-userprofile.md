@@ -24,6 +24,10 @@ bug in the D05 user-level skip and `core.autocrlf` behind a "438 vs 448"; both g
 - **`ln -s`** in Git Bash cannot create a link to a missing target; committing the link as a
   tree entry (`git update-index --cacheinfo 120000,<blob>,<path>`) needs no file-system link.
 
+- **Gating a package exposes its slow tail.** A test that waited a fixed 50 ms for a 5 ms
+  heartbeat (a SQLite write on nearly every tick) took 0.4 to 2.7 s on Windows elsewhere and
+  timed out twice once the package was gated. Real-git tests blocked 18 to 26 s on a slow runner.
+
 ## Lesson
 
 - A test that moves the home directory stubs `HOME` and `USERPROFILE`.
@@ -31,6 +35,8 @@ bug in the D05 user-level skip and `core.autocrlf` behind a "438 vs 448"; both g
 - Fake-executable tests built on `sh` scripts are POSIX-only with a reason; prefer fixtures that
   need no executable (git tree entries, the index) when the subject is data, not a process.
 - Build expected paths and `PATH` values with `resolve`, `join` and `delimiter`.
+- Before gating a package on Windows, read its test durations across several Windows runs; wait
+  for an observable event instead of a fixed delay, and give real-git tests the 30 s limit.
 
 ## How to apply
 

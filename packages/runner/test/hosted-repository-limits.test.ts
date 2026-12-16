@@ -79,6 +79,12 @@ vi.mock('../src/hosted-git', async (importOriginal) => {
 });
 
 const migrations = fileURLToPath(new URL('../../database/migrations', import.meta.url));
+/**
+ * Real git against fixture remotes, mostly through synchronous fixture commands: 1 to 2 s each on
+ * a Windows runner, up to 26 s on a slow one (issue #301), over vitest's 5 s default. Same limit
+ * as hosted-repository.test.ts (issue #232).
+ */
+const realGit = { timeout: 30_000 };
 
 let handle: DatabaseHandle;
 let dataDir: string;
@@ -144,7 +150,7 @@ async function prepare(
   };
 }
 
-describe('scanHostedRepository limits and late failures', () => {
+describe('scanHostedRepository limits and late failures', realGit, () => {
   it('refuses to keep candidate text beyond the per-scan byte limit, keeping the cache', async () => {
     const { run, repository } = await prepare();
     hooks.maxScanBytes = 10;
@@ -291,7 +297,7 @@ describe('scanHostedRepository limits and late failures', () => {
   });
 });
 
-describe('scanHostedRepository failures mark nothing missing (SPEC-125 AC-4)', () => {
+describe('scanHostedRepository failures mark nothing missing (SPEC-125 AC-4)', realGit, () => {
   it('keeps every occurrence active when a per-scan limit or the tree listing limit stops the scan', async () => {
     const { run, remote } = await prepare();
     expect(await run()).toMatchObject({ ok: true, discovered: 2 });
