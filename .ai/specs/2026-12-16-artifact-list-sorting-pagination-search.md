@@ -138,7 +138,16 @@ Alternatives considered:
   text, so a search never matches `[`, `"`, `,` or an escape backslash that no tag contains.
   `content` is
   `(SELECT group_concat(json_extract(f.value, '$.content'), char(10)) FROM artifact_versions v,
-  json_each(v.files) f WHERE v.id = <the artifact's source_version_id>)`. Writers today
+  json_each(replace(v.files, '\u0000', '\ufffd')) f WHERE v.id = <the artifact's
+  source_version_id>)`. Stored file content may hold U+0000 (discovery sniffs only the first
+  8 KiB, and imports accept it), FTS5 stops indexing a value at U+0000, and SQLite's `replace()`
+  on text stops at it too (migration 0010). So the NUL is replaced in the JSON text, where it is
+  the escape `\u0000`, before `json_extract` decodes it: each NUL is indexed as U+FFFD, the
+  repository's NUL substitute, and the text after it and the later files stay searchable
+  (prototyped on `node:sqlite` 24: `before<NUL>after` finds both words and the next file).
+  Accepted side effect, search only: a file holding the literal six characters `\u0000` is
+  indexed with `\ufffd` there (its JSON is `\\u0000`, whose tail matches); the stored file and
+  every view of it are unchanged. Writers today
   (`insertArtifact`, `importArtifactVersion`, `refreshSourceFields`, the tag edits) need no
   change, and a new writer cannot forget the index. Migration 0012 creates the table and the
   triggers and backfills existing rows. An ADR records the choice (FTS5 trigram, triggers,
@@ -379,7 +388,8 @@ Each phase ships alone and leaves the list working.
    trigger tests per writer (§Edge Cases "Index drift"), a version inserted after its pointer, an `UPDATE OF files` on the chosen version, and the rollback script followed by a scan and a tag edit.
 3. `q` via `artifact_search MATCH ?` with the quoting rule for ≥ 3 characters, JS fallback over
    name, slug, description and tags below, in `matchingListKeys` and `collectListedIds`. Tests:
-   a word only in a supporting file, a slug, a tag, tags holding `"`, `\`, `,` and `[` matched
+   a word only in a supporting file, a file with a NUL after 8 KiB followed by text and by a
+   second file (both found), a file holding the literal text `\u0000`, a slug, a tag, tags holding `"`, `\`, `,` and `[` matched
    literally with no match across two tags, Polish and German folding, the 2/3-character
    boundary, `"`, `*`, `AND`, `NEAR`, `-`.
 4. Re-run the Phase 1 measurement with a search and record it; measure a first scan of 10 000
