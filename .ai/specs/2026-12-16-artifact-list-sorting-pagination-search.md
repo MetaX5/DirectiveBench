@@ -163,7 +163,11 @@ the web app still never writes outside `@directivebench/database`.
   from `artifacts` with the same `content` expression. Drizzle cannot model virtual tables or
   triggers: the migration is hand-written SQL and the table is read through `sql` templates in
   one module. The migration test runs on the oldest supported Node (lesson 2026-11-17).
-- No change to existing tables. Sorting happens in memory on the matching keys, so no sort index
+- One new index on an existing table: `artifacts_source_version_idx` on
+  `artifacts(source_version_id)`, declared in `schema.ts` and created by migration 0012. The
+  `artifact_versions` triggers look artifacts up by that column on every version write; without
+  the index each version insert would scan `artifacts`, quadratic over a large first scan.
+- No other change to existing tables. Sorting happens in memory on the matching keys, so no sort index
   is added. Whether `benchmark_runs` needs an `(artifact_version_id, started_at)` index for the
   window query is decided by the Phase 1 step 6 measurement, not up front.
 - Sensitive data: the index holds the same text the `files` column already holds; nothing new is
@@ -247,10 +251,14 @@ Prototype: none (mockups attached to the spec PR when the browser provider is av
 
 ## 📝 Edge Cases & Failure Scenarios
 
-- **q shorter than 3 characters**: the trigram index cannot match it; the query matches name,
+- **q shorter than 3 characters**, counted in Unicode code points (`[...q].length`, never
+  `q.length`, which counts UTF-16 units: `😀a` is 2 code points and 3 units), the one rule
+  shared by the list and the bulk recomputation through `matchingListKeys`: the trigram index
+  cannot match it; the query matches name,
   slug, description and tags in JavaScript as today (no content). The Search hint says
   "Content is searched from 3 characters." A test pins both sides of the boundary (a 2- and a
-  3-character query over the same names, one non-ASCII).
+  3-character query over the same names, one non-ASCII, one with a supplementary character such
+  as `😀a` and `😀ab`).
 - **FTS5 query syntax in `q`**: the whole query is passed as one FTS5 string, `"` + `q` with every
   `"` doubled + `"`, bound as a statement parameter, never concatenated into SQL; `*`, `AND`,
   `NEAR`, `:` and `-` are then literal text. Tests cover each.
@@ -291,8 +299,10 @@ Prototype: none (mockups attached to the spec PR when the browser provider is av
   text of chosen versions.
 - **Moving `displayStatus` and `runDisplayStatus` to `core`** touches `benchmark-engine` and web
   imports; re-exports keep both old paths working.
-- **Triggers** run inside every artifact write; their cost is one FTS row rewrite per changed
-  artifact, measured with the 10 000-artifact seed (Phase 3 step 1).
+- **Triggers** run inside every artifact and version write; their cost is one indexed lookup by
+  `source_version_id` plus one FTS row rewrite per changed artifact. Phase 3 step 4 measures a
+  first scan of a repository with 10 000 artifacts with and without migration 0012 and records
+  both in the run log.
 - **Cohesion**: Phase 3 (schema object, triggers, ADR) is a different risk class from the rest; it
   ships on its own PR after Phases 1 and 2, and can be split into its own spec if the ADR review
   asks for it.
@@ -360,7 +370,8 @@ Each phase ships alone and leaves the list working.
    name, slug, description and tags below, in `matchingListKeys` and `collectListedIds`. Tests:
    a word only in a supporting file, a slug, a tag, Polish and German folding, the 2/3-character
    boundary, `"`, `*`, `AND`, `NEAR`, `-`.
-4. Re-run the Phase 1 measurement with a search and record it.
+4. Re-run the Phase 1 measurement with a search and record it; measure a first scan of 10 000
+   artifacts with and without migration 0012 (trigger cost) and record both.
 5. Page placeholder and hint. Playwright: a content-only word finds the demo skill (SPEC-101
    acceptance criterion).
 
