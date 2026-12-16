@@ -17,6 +17,14 @@ export const REPOSITORY_CACHE_NAME = /^(repo_[A-Za-z0-9_-]{16})\.git$/;
 /** How often a running runner deletes the caches of removed repositories (SPEC-105 FR-105-19). */
 export const ORPHANED_CACHE_SWEEP_INTERVAL_MS = 60_000;
 
+/**
+ * How every hosted cache is removed. On Windows a file git has just written can stay open for a
+ * moment after git exits (a virus scanner, git.exe shutting down), and the removal fails with
+ * `EPERM` or `EBUSY` (issue #301). `rm` retries those codes (and `ENOTEMPTY`, `EMFILE`, `ENFILE`)
+ * with a linear backoff: at most 5 retries, 750 ms in all, before the error stands.
+ */
+export const CACHE_REMOVAL = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 };
+
 /** The log code of a cache whose canonical path is not directly below the canonical root. */
 const OUTSIDE_CACHE = 'OUTSIDE_CACHE';
 
@@ -88,7 +96,7 @@ async function deleteCache(root: string, repositoryId: string): Promise<void> {
         code: OUTSIDE_CACHE,
       });
     }
-    await rm(target, { recursive: true, force: true });
+    await rm(target, CACHE_REMOVAL);
   } catch (error) {
     if (!isAbsent(error)) throw error;
   }

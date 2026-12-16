@@ -31,7 +31,7 @@ Bug chain of `om-auto-fix-issue` (verify, root cause, fix, PR, review). The issu
 
 ## Decisions
 
-- **No product change.** Every failure was a test assumption. D05 already works on Windows: the
+- **No product change for the 25 failures of the issue.** Every one was a test assumption. D05 already works on Windows: the
   runner passes `os.homedir()`, which reads `USERPROFILE` there; the tests stubbed only `HOME`.
 - **Fake `git` scripts stay POSIX-only.** Windows cannot start a `sh` script as `git` (needs an
   `.exe`; the runner never spawns through a shell). The code they test (answer parsing, timeout,
@@ -71,6 +71,16 @@ Second commit, after the PR's Windows job (see Verification):
   153806284591; the runner package took 196 s there against 77 to 94 s elsewhere), then failed
   cleanup with EPERM. They get the 30 s real-git timeout `hosted-repository.test.ts` and
   `hosted-branch.test.ts` already use (issue #232).
+
+Third commit, after the second commit's Windows job (run 49908944949, job 153816470564): the
+lifecycle test and the real-git files passed; one new failure, "fails a branch that no longer
+exists and deletes the cache", got `git-failed` "could not use its cache (EPERM)" instead of
+`branch-not-found`. That test passed in the 10 earlier Windows runs read (1.7 to 4.3 s). Cause
+(inferred, not reproduced): deleting the cache right after git exits hit a file Windows still
+held open. **Product fix:** every hosted cache deletion uses `CACHE_REMOVAL` (`hosted-cache.ts`:
+`rm` with `maxRetries: 5`, `retryDelay: 50`, 750 ms at most), which Node retries on `EPERM`,
+`EBUSY` and `ENOTEMPTY`. SPEC-105 §13 records it. Regression test in
+`hosted-repository-cache-errors.test.ts` (red check: fails with the old options).
 
 ## Verification
 
