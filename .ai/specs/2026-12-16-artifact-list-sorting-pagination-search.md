@@ -54,7 +54,7 @@ Extend the existing GET form and `ArtifactListFilter` rather than adding a clien
 
   | Parameter | Values | Default |
   | --- | --- | --- |
-  | `q` | 1–200 characters (unchanged limit) | none |
+  | `q` | 1–200 characters (unchanged limit), no control character (U+0000 to U+001F, U+007F) | none |
   | `repository`, `type`, `category` | unchanged | none |
   | `format` | one of `ARTIFACT_FORMATS` | none |
   | `tag` | a tag as stored (SPEC-101 §11 tag rules) | none |
@@ -133,7 +133,10 @@ Alternatives considered:
   re-index every artifact whose `source_version_id` is `NEW.id` (a version inserted after its
   pointer was set, or a future writer that edits files; versions are immutable today, but the
   index must not depend on it). Version deletes happen only by cascade from `artifacts`, which
-  the artifacts delete trigger covers. `content` is
+  the artifacts delete trigger covers. `tags` is the decoded tags joined by a line feed,
+  `(SELECT group_concat(value, char(10)) FROM json_each(<the artifact's tags>))`, never the JSON
+  text, so a search never matches `[`, `"`, `,` or an escape backslash that no tag contains.
+  `content` is
   `(SELECT group_concat(json_extract(f.value, '$.content'), char(10)) FROM artifact_versions v,
   json_each(v.files) f WHERE v.id = <the artifact's source_version_id>)`. Writers today
   (`insertArtifact`, `importArtifactVersion`, `refreshSourceFields`, the tag edits) need no
@@ -259,6 +262,14 @@ Prototype: none (mockups attached to the spec PR when the browser provider is av
   "Content is searched from 3 characters." A test pins both sides of the boundary (a 2- and a
   3-character query over the same names, one non-ASCII, one with a supplementary character such
   as `😀a` and `😀ab`).
+- **Control characters in `q`**: `q` is a search box value, so a control character can only come
+  from a crafted URL or form post. The `q` schema rejects U+0000 to U+001F and U+007F: the value
+  is ignored and named in the notice ("Ignored invalid value in the URL: q."), in the URL, in the
+  bulk form and in the database API (`listArtifacts` and `setCategoryForListedArtifacts` refuse
+  it, like the client's `refuseNulText` does for every parameter). Two reasons: FTS5 ends a query
+  string at U+0000, and the index separates tags and files with a line feed, so a query without
+  control characters can never match across two tags or two files. Tests: `?q=a%00b`,
+  `?q=a%0Ab` and a bulk post with either are ignored with the notice, never a page error.
 - **FTS5 query syntax in `q`**: the whole query is passed as one FTS5 string, `"` + `q` with every
   `"` doubled + `"`, bound as a statement parameter, never concatenated into SQL; `*`, `AND`,
   `NEAR`, `:` and `-` are then literal text. Tests cover each.
@@ -368,7 +379,8 @@ Each phase ships alone and leaves the list working.
    trigger tests per writer (§Edge Cases "Index drift"), a version inserted after its pointer, an `UPDATE OF files` on the chosen version, and the rollback script followed by a scan and a tag edit.
 3. `q` via `artifact_search MATCH ?` with the quoting rule for ≥ 3 characters, JS fallback over
    name, slug, description and tags below, in `matchingListKeys` and `collectListedIds`. Tests:
-   a word only in a supporting file, a slug, a tag, Polish and German folding, the 2/3-character
+   a word only in a supporting file, a slug, a tag, tags holding `"`, `\`, `,` and `[` matched
+   literally with no match across two tags, Polish and German folding, the 2/3-character
    boundary, `"`, `*`, `AND`, `NEAR`, `-`.
 4. Re-run the Phase 1 measurement with a search and record it; measure a first scan of 10 000
    artifacts with and without migration 0012 (trigger cost) and record both.
