@@ -3,7 +3,7 @@ title: Record the maintainer's SPEC-127 decisions (D10, ADR-0016) and bring PR 2
 date: 2026-12-16
 agent: Claude Code / claude-opus-5-5
 trigger: operator request; om-auto-continue-pr 298 after the maintainer accepted Q1 to Q8 on PR #298 (2026-11-20)
-status: in-progress
+status: partial
 branch: docs/issue-124-repository-workflow-benchmarks
 specs: [SPEC-127]
 ---
@@ -53,6 +53,13 @@ current with `main`, and CI is green. The PR is not merged by this run.
   versions` then saw one call of a mock (the timed-out test's call landing in the next test).
   The macOS unit-test job passed on the same head, and this PR changes no code, so the failure
   is a load-dependent flake in code outside this PR; CI is re-run by the push.
+- CI run 49901491121 on head c91e2fc: every job passed (Linux, macOS and Windows unit tests,
+  oldest Node, build and package, integration, Storybook, CodeQL) except "Lint, format,
+  typecheck, audit", which stopped at `pnpm audit --prod`: GHSA-rfgr-cjwv-66j6 (moderate, ReDoS
+  in `semver` <6.3.2, reached through `next>styled-jsx>@babel/core`), published after `main`'s
+  last green run. Reproduced locally with `corepack pnpm audit --prod` (1 moderate). It fails
+  for any branch of `main` and is not caused by this docs-only change; the Linux unit-test
+  flake did not recur.
 - Docs-only change: Prettier ignores `.ai` and `*.md`; relative links in the new and changed
   files were checked with a script.
 
@@ -70,6 +77,12 @@ current with `main`, and CI is green. The PR is not merged by this run.
   source's stories into another source's epic checklist without the user resolving the mapping
   (options: adopt #14 for SPEC-127's stories, or open a new SPEC-127 epic that references #14).
   The spec's §22 records the state.
+
+- CI stays red on the audit step until `main` takes a patched `semver` (>= 6.3.2), for example
+  through Dependabot or a `pnpm.overrides` entry on its own `fix(deps)` branch. Changing
+  dependencies here would mix an unrelated change into a design PR, so this run did not.
+- The Linux unit-test flake (`apps/web/test/actions.test.ts`, default 5000 ms timeout and a
+  leaked mock call into the next test) is not tracked; #297 covers only runner tests.
 
 ## Lessons recorded
 
