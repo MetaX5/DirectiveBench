@@ -94,8 +94,12 @@ Alternatives considered:
   JS `matchesText` filter. It reads the *list keys* of every artifact that matches the SQL
   filters: id, name, type, and the latest run's `status`, `verdict`, and the `summary` fields
   `candidateOutcome`, `candidate.meanScore` and `delta` via `json_extract`, from one
-  `ROW_NUMBER() OVER (PARTITION BY artifact_id ORDER BY started_at DESC)` query (no full
-  `summary` JSON is loaded, unlike `latestRunsByArtifact` today). It derives each display status
+  `ROW_NUMBER() OVER (PARTITION BY artifact_id ORDER BY started_at DESC, id DESC)` query (no
+  full `summary` JSON is loaded, unlike `latestRunsByArtifact` today). "Latest run" has one
+  definition, `started_at` descending then run `id` descending: the keys carry the chosen run
+  id, and hydration shows exactly that run (`latestRunsByArtifact` is replaced by a lookup of
+  those ids), so the status filter, the score sort and the displayed row never disagree on tied
+  timestamps. It derives each display status
   and applies the `status` filter in JavaScript. The derivation is `runDisplayStatus`
   (`apps/web/lib/run-status.ts`) on top of `displayStatus`/`DISPLAY_STATUSES`
   (`benchmark-engine/scoring`), which `database` must not import (AGENTS.md §5,
@@ -110,16 +114,28 @@ Alternatives considered:
 - **Read snapshot**: the client has only `withTransaction` (`BEGIN IMMEDIATE`, the write lock,
   `client.ts` ~170). Phase 1 adds `withReadTransaction(handle, fn)`: `BEGIN DEFERRED` on the same
   queue and scope machinery, so the page's list, total and bulk ids come from one WAL snapshot
-  without taking the write lock or stalling a runner scan. Tests: a write committed by a second
-  connection during `fn` is not seen inside it; nesting is rejected like `withTransaction`.
+  without taking SQLite's write lock. Scope of that guarantee: writers on **other connections**
+  (the runner process) are not blocked; statements on the **same handle** (a server action of
+  the same web process) wait until `fn` ends, as they do for `withTransaction` today. `fn` runs
+  only the list reads (no I/O, no rendering), so that wait is bounded by the NFR-101-01 query
+  time; Phase 1 step 7 measures it. A separate read connection was rejected: it doubles the open
+  handles and the migration/close lifecycle for a wait of a few hundred milliseconds at most.
+  Tests: a write committed by a second connection during `fn` is not seen inside it; a write on
+  the same handle issued during `fn` runs after it and succeeds; nesting is rejected like
+  `withTransaction`.
 - **Search index** `artifact_search` (FTS5, `tokenize='trigram'`): one row per artifact
   (`rowid` = the artifact's `rowid`), columns `name`, `slug`, `description`, `tags`, `content`.
   Kept in sync **by SQL triggers** created in migration 0012, not by each writer: `AFTER INSERT`
   on `artifacts`, `AFTER UPDATE OF name, slug, description, tags, source_version_id` on
   `artifacts`, and `AFTER DELETE` on `artifacts` (no delete path exists today, the trigger keeps
-  a future one or a cascade correct). `content` is
+  a future one or a cascade correct). Because `content` comes from `artifact_versions`, two more
+  triggers cover that table: `AFTER INSERT` and `AFTER UPDATE OF files` on `artifact_versions`
+  re-index every artifact whose `source_version_id` is `NEW.id` (a version inserted after its
+  pointer was set, or a future writer that edits files; versions are immutable today, but the
+  index must not depend on it). Version deletes happen only by cascade from `artifacts`, which
+  the artifacts delete trigger covers. `content` is
   `(SELECT group_concat(json_extract(f.value, '$.content'), char(10)) FROM artifact_versions v,
-  json_each(v.files) f WHERE v.id = NEW.source_version_id)`. Writers today
+  json_each(v.files) f WHERE v.id = <the artifact's source_version_id>)`. Writers today
   (`insertArtifact`, `importArtifactVersion`, `refreshSourceFields`, the tag edits) need no
   change, and a new writer cannot forget the index. Migration 0012 creates the table and the
   triggers and backfills existing rows. An ADR records the choice (FTS5 trigram, triggers,
@@ -143,7 +159,7 @@ the web app still never writes outside `@directivebench/database`.
 
 - **Migration 0012** `artifact_search`:
   `CREATE VIRTUAL TABLE artifact_search USING fts5(name, slug, description, tags, content,
-  tokenize='trigram')`, the three triggers of §Architecture, then a backfill `INSERT … SELECT`
+  tokenize='trigram')`, the five triggers of §Architecture, then a backfill `INSERT … SELECT`
   from `artifacts` with the same `content` expression. Drizzle cannot model virtual tables or
   triggers: the migration is hand-written SQL and the table is read through `sql` templates in
   one module. The migration test runs on the oldest supported Node (lesson 2026-11-17).
@@ -267,8 +283,11 @@ Prototype: none (mockups attached to the spec PR when the browser provider is av
 - **Default change (Q4)**: missing artifacts disappear from the default view and from bookmarks
   without `lifecycle`. Mitigated by the empty-state hint and the Show select; reversible by
   changing the default.
-- **Schema object (Q2)**: migration 0012 is forward-only like the others; rollback is
-  `DROP TABLE artifact_search`, losing nothing. Disk use grows by roughly three times the stored
+- **Schema object (Q2)**: migration 0012 is forward-only like the others. Rollback is one
+  transaction that drops the five triggers **first** and then `artifact_search`, losing nothing;
+  dropping only the table would leave triggers that make every artifact write fail. The rollback
+  SQL ships beside the migration (as SPEC-124 did for 0005) and a test runs it, then a scan, then
+  a tag edit. Disk use grows by roughly three times the stored
   text of chosen versions.
 - **Moving `displayStatus` and `runDisplayStatus` to `core`** touches `benchmark-engine` and web
   imports; re-exports keep both old paths working.
@@ -299,13 +318,14 @@ Each phase ships alone and leaves the list working.
    re-export from `benchmark-engine/scoring` and `apps/web/lib/run-status.ts`. Tests move with
    them.
 2. `withReadTransaction` in `packages/database/src/client.ts` (`BEGIN DEFERRED`, shared queue,
-   nesting rejected). Tests: snapshot isolation against a write on a second connection, rollback
-   on error, nesting refused.
+   nesting rejected). Tests: snapshot isolation against a write on a second connection, a
+   same-handle write waiting and then succeeding, rollback on error, nesting refused.
 3. `matchingListKeys` (window query with `json_extract`), used by `listArtifacts`,
    `collectListedIds` and so by `listArtifactIds` and `setCategoryForListedArtifacts`. Sort with
    the total order of §Proposed Solution, slice, hydrate one page; return `ArtifactListPage`.
    Database tests: every sort key both ways, empty values last, ties by name then id, page
-   clamping, page count with 0, 50 and 51 matches, bulk recomputation equal to the listed ids.
+   clamping, page count with 0, 50 and 51 matches, bulk recomputation equal to the listed ids,
+   and two runs with one `started_at` and different outcomes (filter, sort and row agree).
 4. Parse `sort`, `dir`, `page` in `apps/web/lib/artifacts.ts` (invalid → ignored with notice);
    header link and pagination models. Unit tests.
 5. `Pagination` component with stories (both themes, axe) and a design-system page.
@@ -335,7 +355,7 @@ Each phase ships alone and leaves the list working.
 1. CI probe first: a migration test that creates an FTS5 trigram table, green on the
    `oldest-node` job (22.16.0) and on Windows and macOS. Stop and re-plan if it is red.
 2. ADR for the search index. Migration 0012 (table, triggers, backfill) with its migration test;
-   trigger tests per writer (§Edge Cases "Index drift").
+   trigger tests per writer (§Edge Cases "Index drift"), a version inserted after its pointer, an `UPDATE OF files` on the chosen version, and the rollback script followed by a scan and a tag edit.
 3. `q` via `artifact_search MATCH ?` with the quoting rule for ≥ 3 characters, JS fallback over
    name, slug, description and tags below, in `matchingListKeys` and `collectListedIds`. Tests:
    a word only in a supporting file, a slug, a tag, Polish and German folding, the 2/3-character
