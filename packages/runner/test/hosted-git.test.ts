@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import * as fsPromises from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -63,7 +63,7 @@ const LOCATION = 'https://github.com/acme/skills';
 describe('buildHostedGitEnv', () => {
   it('builds the environment from an allowlist and redacts proxy values', () => {
     const base = {
-      PATH: `/usr/bin:relative:/bin::.`,
+      PATH: ['/usr/bin', 'relative', '/bin', '', '.'].join(delimiter),
       HOME: '/home/you',
       XDG_CONFIG_HOME: '/home/you/.config',
       TZ: 'UTC',
@@ -80,13 +80,14 @@ describe('buildHostedGitEnv', () => {
     const network = buildHostedGitEnv(base, '/data/cache/git-home', 'network', null, null);
     expect(network).toEqual({
       env: {
-        PATH: '/usr/bin:/bin',
+        PATH: ['/usr/bin', '/bin'].join(delimiter),
         LANG: 'C',
         LC_ALL: 'C',
         HOME: '/data/cache/git-home',
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_CONFIG_GLOBAL: '/dev/null',
-        GIT_CEILING_DIRECTORIES: '/data/cache',
+        // Resolved: on Windows a root-relative path gets the current drive (issue #301).
+        GIT_CEILING_DIRECTORIES: resolve('/data/cache'),
         GIT_TERMINAL_PROMPT: '0',
         GCM_INTERACTIVE: 'never',
         GIT_LFS_SKIP_SMUDGE: '1',
@@ -107,8 +108,8 @@ describe('buildHostedGitEnv', () => {
     expect(local.env).toMatchObject({
       PATH: '',
       GIT_NO_LAZY_FETCH: '1',
-      GIT_DIR: '/data/cache/repos/r.git',
-      GIT_CEILING_DIRECTORIES: '/data/cache',
+      GIT_DIR: resolve('/data/cache/repos/r.git'),
+      GIT_CEILING_DIRECTORIES: resolve('/data/cache'),
     });
     expect(Object.keys(local.env)).not.toContain('TZ');
   });
