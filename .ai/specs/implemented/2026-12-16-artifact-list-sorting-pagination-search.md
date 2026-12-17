@@ -1,7 +1,7 @@
 ---
 id: SPEC-129
 title: Artifacts list sorting, pagination, content search, more filters and filter chips (issue 53)
-status: draft
+status: implemented
 created: 2026-12-16
 updated: 2026-12-17
 category: feature

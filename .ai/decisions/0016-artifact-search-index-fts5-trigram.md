@@ -4,7 +4,7 @@
 - **Date:** 2026-12-17
 - **Deciders:** Project maintainer (SPEC-129 Q2 confirmed on 2026-12-17; this record and the
   first-scan cost below accepted on 2026-12-17)
-- **Related:** [SPEC-129](../specs/2026-12-16-artifact-list-sorting-pagination-search.md) Q2,
+- **Related:** [SPEC-129](../specs/implemented/2026-12-16-artifact-list-sorting-pagination-search.md) Q2,
   §Architecture, §Data Model, §Edge Cases; [ADR-0002](0002-sqlite-with-node-sqlite.md); issue #53;
   run log [2026-12-17-artifact-list-content-search](../runs/2026-12-17-artifact-list-content-search.md)
 
