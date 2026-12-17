@@ -602,7 +602,13 @@ describe('bulk category form (SPEC-124 Phase 4, §8.3, §11.4)', () => {
 
   it('decides the D28 state in order: empty, ignored URL value, over the limit, no active category', () => {
     const state = (n: number, invalid: string[], categories = active) =>
-      bulkCategoryModel({ listedIds: ids(n), filter: {}, invalid, active: categories }).state;
+      bulkCategoryModel({
+        listedIds: ids(n),
+        filter: {},
+        invalid,
+        active: categories,
+        pageCount: 1,
+      }).state;
     expect(state(0, ['category'], [])).toBe('empty');
     expect(state(10_001, ['category'], [])).toBe('invalid-url');
     expect(state(10_001, [], [])).toBe('too-many');
@@ -618,6 +624,7 @@ describe('bulk category form (SPEC-124 Phase 4, §8.3, §11.4)', () => {
       filter: { type: 'skill' },
       invalid: [],
       active: [{ id: 'cat_a', name: 'Client A', extra: 1 } as { id: string; name: string }],
+      pageCount: 1,
     });
     expect(model).toEqual({
       state: 'ready',
@@ -630,22 +637,55 @@ describe('bulk category form (SPEC-124 Phase 4, §8.3, §11.4)', () => {
         { name: 'type', value: 'skill' },
         { name: 'category', value: '' },
         { name: 'repository', value: '' },
+        { name: 'format', value: '' },
+        { name: 'tag', value: '' },
+        { name: 'status', value: '' },
+        { name: 'lifecycle', value: '' },
       ],
       listFingerprint: idListFingerprint(listedIds),
-      noFilter: false,
+      notes: [],
     });
-    const one = bulkCategoryModel({ listedIds: ['art_a'], filter: {}, invalid: [], active });
+    const one = bulkCategoryModel({
+      listedIds: ['art_a'],
+      filter: {},
+      invalid: [],
+      active,
+      pageCount: 1,
+    });
     expect(one).toMatchObject({
       label: 'Category for the 1 listed artifact',
       phrase: '1 artifact',
-      noFilter: true,
+      notes: ['No filter is set, so this is every active artifact.'],
     });
     expect(
-      bulkCategoryModel({ listedIds: ids(12_400), filter: {}, invalid: [], active }),
+      bulkCategoryModel({
+        listedIds: ids(12_400),
+        filter: {},
+        invalid: [],
+        active,
+        pageCount: 248,
+      }),
     ).toMatchObject({
       label: 'Category for the 12,400 listed artifacts',
       tooManyText:
         'This list has 12,400 artifacts. To change a category for all of them, narrow the filters to at most 10,000.',
+      notes: [
+        'No filter is set, so this is every active artifact.',
+        'This is all 12,400 artifacts that match the filters, on every page.',
+      ],
     });
+  });
+
+  it('names the scope of an unfiltered list by its lifecycle (SPEC-129)', () => {
+    const notes = (filter: Parameters<typeof bulkCategoryModel>[0]['filter']) =>
+      bulkCategoryModel({ listedIds: ids(2), filter, invalid: [], active, pageCount: 1 }).notes;
+    expect(notes({ lifecycle: 'all' })).toEqual([
+      'No filter is set, so this is every artifact in the registry.',
+    ]);
+    expect(notes({ lifecycle: 'missing' })).toEqual([
+      'No other filter is set, so this is every missing artifact.',
+    ]);
+    expect(notes({ lifecycle: 'all', tag: 'review' })).toEqual([]);
+    expect(notes({ status: 'passed' })).toEqual([]);
   });
 });

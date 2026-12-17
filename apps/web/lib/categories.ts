@@ -486,8 +486,12 @@ export interface BulkCategoryModel {
   /** The hidden filter fields: every key of the parsed filter (§11.4 implementer notes). */
   fields: { name: string; value: string }[];
   listFingerprint: string;
-  /** No filter is set: the panel adds the whole-registry reason (D32). */
-  noFilter: boolean;
+  /**
+   * Extra lines of the confirmation: why an unfiltered list is so large (D32), every active
+   * artifact under the default lifecycle or the whole registry under `all` (SPEC-129), and that
+   * the action covers every page of a paged list.
+   */
+  notes: string[];
 }
 
 export function bulkCategoryModel({
@@ -495,13 +499,31 @@ export function bulkCategoryModel({
   filter,
   invalid,
   active,
+  pageCount,
 }: {
   listedIds: readonly string[];
   filter: ArtifactListFilter;
   invalid: readonly string[];
   active: readonly { id: string; name: string }[];
+  /** Pages of the list the table shows; the bulk ids cover all of them (SPEC-124 §19). */
+  pageCount: number;
 }): BulkCategoryModel {
   const count = listedIds.length;
+  const { lifecycle, ...narrowing } = filter;
+  const notes = [
+    ...(Object.keys(narrowing).length > 0
+      ? []
+      : [
+          lifecycle === 'all'
+            ? 'No filter is set, so this is every artifact in the registry.'
+            : lifecycle === 'missing'
+              ? 'No other filter is set, so this is every missing artifact.'
+              : 'No filter is set, so this is every active artifact.',
+        ]),
+    ...(pageCount > 1
+      ? [`This is all ${artifactsPhrase(count)} that match the filters, on every page.`]
+      : []),
+  ];
   const state: BulkRowState =
     count === 0
       ? 'empty'
@@ -523,6 +545,6 @@ export function bulkCategoryModel({
         : '',
     fields: artifactListFields(filter),
     listFingerprint: idListFingerprint(listedIds),
-    noFilter: Object.keys(filter).length === 0,
+    notes,
   };
 }
