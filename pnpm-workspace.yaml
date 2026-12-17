@@ -21,3 +21,6 @@ minimumReleaseAgeExclude:
   - playwright-core@1.64.1
   - playwright@1.64.1
   - tsup@9.0.0
+overrides:
+  # GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing): next > styled-jsx > @babel/core pins semver 6.
+  'semver@>=6.0.0 <6.3.2': 6.3.2
