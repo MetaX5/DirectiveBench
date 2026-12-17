@@ -1850,6 +1850,10 @@ async function readPossibleDuplicates(
   return { items, total };
 }
 
+export const ARTIFACT_LIFECYCLES = ['active', 'missing', 'all'] as const;
+/** Which artifacts the list shows by their occurrences (SPEC-129 Q4): active ones by default. */
+export type ArtifactLifecycle = (typeof ARTIFACT_LIFECYCLES)[number];
+
 /**
  * Filters of the artifacts list (SPEC-101 FR-101-11 subset, SPEC-129). Every field is optional and
  * they combine with AND. Values are compared exactly, except `q`, a case-insensitive substring of
@@ -1860,8 +1864,22 @@ export interface ArtifactListFilter {
   type?: ArtifactType;
   /** A category slug: artifacts assigned to that category. */
   category?: string;
-  /** A repository id: artifacts with an active occurrence in that repository. */
+  /**
+   * A repository id: artifacts with an occurrence in that repository, an active one under the
+   * default lifecycle, active or removed under `missing` and `all` (SPEC-129 Q4).
+   */
   repository?: string;
+  /** `artifacts.format`, the chosen version's format. */
+  format?: ArtifactFormat;
+  /** One tag, compared exactly. */
+  tag?: string;
+  /** The display status of the latest run; `not-tested` includes artifacts without a run. */
+  status?: DisplayStatus;
+  /**
+   * Absent means `active`: at least one active occurrence. `missing`: none (SPEC-125 A8); `all`:
+   * either.
+   */
+  lifecycle?: ArtifactLifecycle;
 }
 
 export const ARTIFACT_LIST_SORTS = ['name', 'type', 'score', 'delta', 'evaluated'] as const;
@@ -1930,12 +1948,15 @@ interface LatestRunKeys {
 }
 
 /**
- * The latest run of each artifact, keyed by artifact id.
+ * The latest run of each artifact (of `artifactIds`, or of every artifact), keyed by artifact id.
  * "Latest" has one definition, `started_at` then run id, both descending, so the run a filter or
  * sort used is the run the row shows on a tied timestamp. Only the summary fields the list needs
  * are read, via `json_extract`, not the whole summary.
  */
-async function latestRunKeys(db: Database): Promise<Map<string, LatestRunKeys>> {
+async function latestRunKeys(
+  db: Database,
+  artifactIds: readonly string[] | null,
+): Promise<Map<string, LatestRunKeys>> {
   const ranked = db
     .select({
       runId: sql<string>`${benchmarkRuns.id}`.as('run_id'),
@@ -1959,6 +1980,7 @@ async function latestRunKeys(db: Database): Promise<Map<string, LatestRunKeys>> 
     })
     .from(benchmarkRuns)
     .innerJoin(artifactVersions, eq(benchmarkRuns.artifactVersionId, artifactVersions.id))
+    .where(artifactIds ? inArray(artifactVersions.artifactId, [...artifactIds]) : undefined)
     .as('ranked_runs');
   const rows = await db.select().from(ranked).where(eq(ranked.rank, 1));
   const result = new Map<string, LatestRunKeys>();
@@ -2006,6 +2028,7 @@ function listConditions(db: Database, filter: ArtifactListFilter): SQL[] {
       ),
     );
   }
+  const lifecycle = filter.lifecycle ?? 'active';
   if (filter.repository) {
     conditions.push(
       exists(
@@ -2016,10 +2039,29 @@ function listConditions(db: Database, filter: ArtifactListFilter): SQL[] {
             and(
               eq(artifactOccurrences.artifactId, artifacts.id),
               eq(artifactOccurrences.repositoryId, filter.repository),
-              eq(artifactOccurrences.status, 'active'),
+              // Under `missing` and `all` a removed occurrence there counts (SPEC-129 Q4).
+              lifecycle === 'active' ? eq(artifactOccurrences.status, 'active') : undefined,
             ),
           ),
       ),
+    );
+  }
+  if (lifecycle !== 'all') {
+    const active = db
+      .select({ one: sql`1` })
+      .from(artifactOccurrences)
+      .where(
+        and(
+          eq(artifactOccurrences.artifactId, artifacts.id),
+          eq(artifactOccurrences.status, 'active'),
+        ),
+      );
+    conditions.push(lifecycle === 'active' ? exists(active) : notExists(active));
+  }
+  if (filter.format) conditions.push(eq(artifacts.format, filter.format));
+  if (filter.tag !== undefined) {
+    conditions.push(
+      sql`exists (select 1 from json_each(${artifacts.tags}) where value = ${filter.tag})`,
     );
   }
   return conditions;
@@ -2051,7 +2093,7 @@ interface ListKeyBatch {
 /**
  * The one definition of "the artifacts the list shows" (SPEC-129): `listArtifacts`, and through
  * `collectListedIds` the bulk category action, both read it. It applies the SQL conditions, then
- * `q` in JavaScript, and attaches each artifact's latest run. Without `batch` it reads every
+ * `q` and `status` in JavaScript, and attaches each artifact's latest run. Without `batch` it reads every
  * match; with one, at most `batch.limit` artifact rows after `batch.after`, and `next` is where
  * the following batch starts (the last row read, before the JavaScript filters), absent after the
  * last batch. A batch attaches runs only when a filter needs them: the bulk path reads ids only.
@@ -2080,13 +2122,14 @@ async function matchingListKeys(
   const rows = batch ? await query.limit(batch.limit) : await query;
   const q = listTextQuery(filter);
   const matching = rows.filter((row) => !q || matchesText(row, q));
-  const runs = batch ? new Map<string, LatestRunKeys>() : await latestRunKeys(db);
-  const keys = matching.map((row) => ({
-    id: row.id,
-    name: row.name,
-    type: row.type,
-    run: runs.get(row.id) ?? null,
-  }));
+  // A batch (the bulk path) reads runs only for the status filter, and only for its own rows.
+  const runs =
+    !batch || filter.status
+      ? await latestRunKeys(db, batch ? matching.map((row) => row.id) : null)
+      : new Map<string, LatestRunKeys>();
+  const keys = matching
+    .map((row) => ({ id: row.id, name: row.name, type: row.type, run: runs.get(row.id) ?? null }))
+    .filter((key) => !filter.status || (key.run?.status ?? 'not-tested') === filter.status);
   return { keys, next: batch && rows.length === batch.limit ? rows.at(-1) : undefined };
 }
 

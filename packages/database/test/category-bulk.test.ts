@@ -139,12 +139,16 @@ describe('listArtifactIds', () => {
     const handle = getHandle();
     // Seven names over 2,345 rows: every batch boundary falls inside a run of equal names.
     insertArtifacts(handle, 2_345, (i) => `same-${i % 7}`);
-    for (const filter of [{}, { q: 'ärger' }, { q: 'same-3' }] satisfies ArtifactListFilter[]) {
+    for (const filter of [
+      { lifecycle: 'all' },
+      { q: 'ärger', lifecycle: 'all' },
+      { q: 'same-3', lifecycle: 'all' },
+    ] satisfies ArtifactListFilter[]) {
       const ids = await listArtifactIds(handle.db, filter);
       expect(ids).toEqual(await allListedIds(handle, filter));
       expect(new Set(ids).size).toBe(ids.length);
     }
-    expect(await listArtifactIds(handle.db)).toHaveLength(2_345);
+    expect(await listArtifactIds(handle.db, { lifecycle: 'all' })).toHaveLength(2_345);
   });
 });
 
@@ -341,7 +345,7 @@ describe('setCategoryForListedArtifacts', () => {
     const handle = getHandle();
     insertArtifacts(handle, 3);
     const clientA = await category(handle, 'Client A');
-    const page = await posted(handle);
+    const page = await posted(handle, { lifecycle: 'all' });
     const statements: boolean[] = [];
     const watched = interceptHandle(handle, () => {
       statements.push(handle.sqlite.isTransaction);
@@ -374,7 +378,7 @@ describe('setCategoryForListedArtifacts', () => {
     // 1,200 artifacts: three insert batches; the trigger fails the last row of the last one.
     const ids = insertArtifacts(handle, 1_200);
     const clientA = await category(handle, 'Client A');
-    const page = await posted(handle);
+    const page = await posted(handle, { lifecycle: 'all' });
     const last = ids.at(-1) as string;
     handle.sqlite.exec(`
       create trigger refuse_insert before insert on artifact_categories
@@ -409,7 +413,7 @@ describe('setCategoryForListedArtifacts', () => {
       const handle = getHandle();
       insertArtifacts(handle, MAX_BULK_CATEGORY_ARTIFACTS);
       const clientA = await category(handle, 'Client A');
-      const page = await posted(handle);
+      const page = await posted(handle, { lifecycle: 'all' });
       const started = performance.now();
       const assigned = await setCategoryForListedArtifacts(handle, {
         categoryId: clientA.id,
@@ -421,7 +425,7 @@ describe('setCategoryForListedArtifacts', () => {
       const removed = await setCategoryForListedArtifacts(handle, {
         categoryId: clientA.id,
         mode: 'remove',
-        ...(await posted(handle, { q: 'bulk' })),
+        ...(await posted(handle, { q: 'bulk', lifecycle: 'all' })),
       });
       const removeMs = performance.now() - startedQ;
       expect(assigned).toMatchObject({ status: 'done', changed: 10_000, unchanged: 0 });

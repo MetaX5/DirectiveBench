@@ -268,7 +268,7 @@ describe('importArtifactVersion', () => {
     const detail = await getArtifactDetail(handle.db, first.artifactId);
     expect(detail?.versions).toHaveLength(1);
     expect(detail?.occurrences).toHaveLength(3);
-    const [listed] = (await listArtifacts(handle.db)).items;
+    const [listed] = (await listArtifacts(handle.db, { lifecycle: 'all' })).items;
     // Two repositories are both named "fixtures": they are listed separately, by name.
     expect(listed?.repositories.map((r) => r.name)).toEqual(['fixtures', 'fixtures', 'upstream']);
     expect(listed?.occurrenceCount).toBe(3);
@@ -277,13 +277,13 @@ describe('importArtifactVersion', () => {
       .update(schema.artifactOccurrences)
       .set({ status: 'removed' })
       .where(eq(schema.artifactOccurrences.artifactId, first.artifactId));
-    expect((await listArtifacts(handle.db)).items[0]).toMatchObject({
+    expect((await listArtifacts(handle.db, { lifecycle: 'all' })).items[0]).toMatchObject({
       repositories: [],
       occurrenceCount: 0,
     });
 
     await importArtifactVersion(handle, artifactInput('v1'));
-    expect((await listArtifacts(handle.db)).items[0]).toMatchObject({
+    expect((await listArtifacts(handle.db, { lifecycle: 'all' })).items[0]).toMatchObject({
       repositories: [{ name: 'fixtures' }],
       occurrenceCount: 1,
     });
@@ -564,7 +564,7 @@ describe('listArtifacts', () => {
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
 
-    const list = (await listArtifacts(handle.db)).items;
+    const list = (await listArtifacts(handle.db, { lifecycle: 'all' })).items;
     expect(list.map((a) => a.name)).toEqual(['Alpha', 'Zeta']);
     expect(list[0]).toEqual({
       id: 'art_empty',
@@ -770,7 +770,9 @@ describe('listArtifacts filters', () => {
       .set({ status: 'removed' })
       .where(eq(schema.artifactOccurrences.artifactId, review));
     expect((await listArtifacts(handle.db, { repository: ids.team })).items).toEqual([]);
-    expect((await listArtifacts(handle.db, { q: 'review' })).items[0]).toMatchObject({
+    expect(
+      (await listArtifacts(handle.db, { q: 'review', lifecycle: 'all' })).items[0],
+    ).toMatchObject({
       repositories: [],
       occurrenceCount: 0,
     });

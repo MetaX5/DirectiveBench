@@ -264,10 +264,9 @@ describe('renames keep the artifact and its slug (FR-103-16, SPEC-101 §8.3)', (
     expect((await bySlug(handle, 'alpha')).id).toBe(alpha.id);
     expect((await bySlug(handle, 'beta')).id).toBe(beta.id);
     // The names no longer clash, so the list needs no slug to tell them apart.
-    expect((await listArtifacts(handle.db)).items.map((row) => row.nameShared)).toEqual([
-      false,
-      false,
-    ]);
+    expect(
+      (await listArtifacts(handle.db, { lifecycle: 'all' })).items.map((row) => row.nameShared),
+    ).toEqual([false, false]);
     await scan(handle, a, [
       skill('skills/one', skillMd('beta', 'Alpha body.')),
       skill('skills/two', skillMd('alpha', 'Beta body.')),
@@ -291,7 +290,7 @@ describe('renames keep the artifact and its slug (FR-103-16, SPEC-101 §8.3)', (
       ['check', 'review', 'skill', ['skills/check:active']],
       ['review', 'review', 'skill', ['skills/review:active']],
     ]);
-    const listed = (await listArtifacts(handle.db)).items;
+    const listed = (await listArtifacts(handle.db, { lifecycle: 'all' })).items;
     // Same-named rows are ordered by their random ids, so compare them sorted by slug.
     expect(listed.map((row) => [row.slug, row.nameShared, row.possibleDuplicates]).sort()).toEqual([
       ['check', true, 1],
@@ -394,7 +393,7 @@ describe('the type follows the source (FR-103-16, N1, N2)', () => {
     ]);
     // Same name and the same linkable format: now shown as possible duplicates.
     expect(
-      (await listArtifacts(handle.db)).items
+      (await listArtifacts(handle.db, { lifecycle: 'all' })).items
         .map((row) => [row.slug, row.possibleDuplicates])
         .sort(),
     ).toEqual([
@@ -566,7 +565,7 @@ describe('possible duplicates follow the chosen version (issue 246)', () => {
 
   /** `[slug, type, format, possibleDuplicates]` of every listed artifact, by slug. */
   async function duplicateRows(handle: DatabaseHandle) {
-    return (await listArtifacts(handle.db)).items
+    return (await listArtifacts(handle.db, { lifecycle: 'all' })).items
       .map((row) => [row.slug, row.type, row.format, row.possibleDuplicates])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   }
@@ -651,7 +650,9 @@ describe('possible duplicates follow the chosen version (issue 246)', () => {
     expect(await bySlug(handle, 'style')).toMatchObject({ type: 'rule', format: 'cursor-rule' });
     expect(await cardSlugs(handle, 'style-2')).toEqual(['style']);
     expect(
-      (await listArtifacts(handle.db)).items.find((row) => row.slug === 'style'),
+      (await listArtifacts(handle.db, { lifecycle: 'all' })).items.find(
+        (row) => row.slug === 'style',
+      ),
     ).toMatchObject({
       missing: true,
       possibleDuplicates: 1,
