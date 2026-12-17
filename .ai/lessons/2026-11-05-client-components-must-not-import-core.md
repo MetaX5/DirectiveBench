@@ -30,3 +30,9 @@ route, not the import, and only `next build` shows it.
   `metadata-forms.tsx` does with `maxTags`, `maxLength`).
 - Run `pnpm build` after adding a client component, before e2e, and remove the panic log it
   leaves in `/tmp`.
+- Updated 2026-12-17 (SPEC-129, PR 325): a `lib/` module that components and stories reach
+  (`run-status.ts`, through `components/common`) must not re-export a value from the core index
+  either. Moving `runDisplayStatus` to core and re-exporting it from the index broke 16 Storybook
+  files with `Module "node:buffer" has been externalized for browser compatibility`, while
+  typecheck, lint and unit tests passed. A browser-reachable value in core gets a subpath export
+  (`@directivebench/core/display-status`); run `pnpm test:storybook` after moving code into core.
