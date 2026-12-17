@@ -232,7 +232,7 @@ describe('rule 3: exact copies link (SPEC-126 FR-126-01 to FR-126-06)', () => {
         occurrences: ['a:.claude/skills/review@v1:active', 'b:skills/review@v1:active'],
       },
     ]);
-    const [item] = await listArtifacts(handle.db);
+    const [item] = (await listArtifacts(handle.db)).items;
     expect(item).toMatchObject({
       occurrenceCount: 2,
       repositories: [{ name: 'a' }, { name: 'b' }],
@@ -452,7 +452,7 @@ describe('rule 3: exact copies link (SPEC-126 FR-126-01 to FR-126-06)', () => {
     const b = await local(handle, 'b');
     await scan(handle, a, [skill('skills/review', skillMd('review')), single('AGENTS.md', '# A')]);
     await scan(handle, a, [single('AGENTS.md', '# A')]);
-    const [review] = (await listArtifacts(handle.db)).filter((row) => row.name === 'review');
+    const [review] = (await listArtifacts(handle.db)).items.filter((row) => row.name === 'review');
     expect(review?.missing).toBe(true);
     expect(await scan(handle, b, [skill('skills/review', skillMd('review'))])).toMatchObject({
       linkedOccurrences: 1,
@@ -1210,7 +1210,7 @@ describe('source fields follow the active occurrences (FR-126-07, FR-126-23, A9)
     await scan(handle, b, [skill('y/review', skillMd('three'))]);
     expect((await name(handle))[0]).toBe('three');
     await scan(handle, b, [single('AGENTS.md', '# B')]);
-    const artifacts = await listArtifacts(handle.db);
+    const artifacts = (await listArtifacts(handle.db)).items;
     expect(artifacts.find((row) => row.occurrenceCount === 1 && row.type === 'skill')?.name).toBe(
       'one',
     );
@@ -1227,14 +1227,14 @@ describe('source fields follow the active occurrences (FR-126-07, FR-126-23, A9)
     // The root skill reads SKILL.md at the root and is named "skill". Since Phase 3 the same
     // content moving to the root is a move (rule 2), so the one artifact follows it.
     await scan(handle, b, [skill('', skillMd(null))]);
-    expect((await listArtifacts(handle.db)).map((row) => row.name)).toEqual(['skill']);
+    expect((await listArtifacts(handle.db)).items.map((row) => row.name)).toEqual(['skill']);
   });
 
   it('keeps the name when no active occurrence is left, or the chosen version has no primary file', async () => {
     const handle = getHandle();
     const a = await local(handle, 'a');
     await scan(handle, a, [skill('skills/review', skillMd('review')), single('AGENTS.md', '# A')]);
-    const artifact = (await listArtifacts(handle.db)).find((row) => row.type === 'skill');
+    const artifact = (await listArtifacts(handle.db)).items.find((row) => row.type === 'skill');
     await handle.db
       .update(schema.artifacts)
       .set({ name: 'renamed by hand' })
@@ -1330,7 +1330,10 @@ describe('occurrence versions and the job result (FR-126-09, UD-3)', () => {
 describe('possible duplicates (SPEC-126 FR-126-11 to FR-126-13, AC-2)', () => {
   const counts = async (handle: DatabaseHandle, filter: Parameters<typeof listArtifacts>[1] = {}) =>
     Object.fromEntries(
-      (await listArtifacts(handle.db, filter)).map((row) => [row.slug, row.possibleDuplicates]),
+      (await listArtifacts(handle.db, filter)).items.map((row) => [
+        row.slug,
+        row.possibleDuplicates,
+      ]),
     );
   const bySlug = async (handle: DatabaseHandle, slug: string) => {
     const row = await handle.db
@@ -1409,7 +1412,7 @@ describe('possible duplicates (SPEC-126 FR-126-11 to FR-126-13, AC-2)', () => {
     expect(await duplicatesOf(handle, 'anon')).toMatchObject({
       items: [{ slug: 'anon-2', sameContent: true }],
     });
-    const agents = (await listArtifacts(handle.db)).filter((row) => row.name === 'AGENTS.md');
+    const agents = (await listArtifacts(handle.db)).items.filter((row) => row.name === 'AGENTS.md');
     expect(agents.map((row) => row.possibleDuplicates)).toEqual([0, 0]);
     expect(await duplicatesOf(handle, agents[0]!.slug)).toEqual({ items: [], total: 0 });
   });
@@ -1523,7 +1526,7 @@ describe('possible duplicates (SPEC-126 FR-126-11 to FR-126-13, AC-2)', () => {
     const a = await local(handle, 'a');
     await scan(handle, a, [skill('skills/review', skillMd('review'))]);
     const prepare = vi.spyOn(handle.sqlite, 'prepare');
-    await listArtifacts(handle.db);
+    (await listArtifacts(handle.db)).items;
     const statements = prepare.mock.calls.map(([query]) => query);
     prepare.mockRestore();
     // The shared-name flags group names in a subquery (issues 227 and 236: the categories'
@@ -1553,7 +1556,7 @@ describe('possible duplicates (SPEC-126 FR-126-11 to FR-126-13, AC-2)', () => {
     const handle = getHandle();
     const a = await local(handle, 'a');
     await scan(handle, a, [skill('skills/review', skillMd('review'))]);
-    const [row] = await listArtifacts(handle.db);
+    const [row] = (await listArtifacts(handle.db)).items;
     const prepare = vi.spyOn(handle.sqlite, 'prepare');
     await getArtifactDetail(handle.db, row!.id);
     const statements = prepare.mock.calls.map(([query]) => query);
@@ -1595,7 +1598,7 @@ describe('possible duplicates (SPEC-126 FR-126-11 to FR-126-13, AC-2)', () => {
       };
       try {
         const small = await build(4);
-        expect((await listArtifacts(small.db)).map((row) => row.possibleDuplicates)).toEqual([
+        expect((await listArtifacts(small.db)).items.map((row) => row.possibleDuplicates)).toEqual([
           1, 1, 1, 1,
         ]);
         await expectLinearTime({

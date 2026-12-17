@@ -268,7 +268,7 @@ describe('importArtifactVersion', () => {
     const detail = await getArtifactDetail(handle.db, first.artifactId);
     expect(detail?.versions).toHaveLength(1);
     expect(detail?.occurrences).toHaveLength(3);
-    const [listed] = await listArtifacts(handle.db);
+    const [listed] = (await listArtifacts(handle.db)).items;
     // Two repositories are both named "fixtures": they are listed separately, by name.
     expect(listed?.repositories.map((r) => r.name)).toEqual(['fixtures', 'fixtures', 'upstream']);
     expect(listed?.occurrenceCount).toBe(3);
@@ -277,13 +277,13 @@ describe('importArtifactVersion', () => {
       .update(schema.artifactOccurrences)
       .set({ status: 'removed' })
       .where(eq(schema.artifactOccurrences.artifactId, first.artifactId));
-    expect((await listArtifacts(handle.db))[0]).toMatchObject({
+    expect((await listArtifacts(handle.db)).items[0]).toMatchObject({
       repositories: [],
       occurrenceCount: 0,
     });
 
     await importArtifactVersion(handle, artifactInput('v1'));
-    expect((await listArtifacts(handle.db))[0]).toMatchObject({
+    expect((await listArtifacts(handle.db)).items[0]).toMatchObject({
       repositories: [{ name: 'fixtures' }],
       occurrenceCount: 1,
     });
@@ -370,7 +370,7 @@ describe('assignCategoriesBySlug', () => {
       assigned: ['security'],
       unknown: [],
     });
-    expect((await listArtifacts(handle.db))[0]?.categories).toEqual([
+    expect((await listArtifacts(handle.db)).items[0]?.categories).toEqual([
       {
         id: expect.any(String),
         slug: 'security',
@@ -389,7 +389,7 @@ describe('assignBenchmarkSuite', () => {
     await assignBenchmarkSuite(handle.db, targets.artifactId, targets.suiteId);
     await assignBenchmarkSuite(handle.db, targets.artifactId, targets.suiteId);
 
-    expect((await listArtifacts(handle.db))[0]?.benchmarkCount).toBe(1);
+    expect((await listArtifacts(handle.db)).items[0]?.benchmarkCount).toBe(1);
     const detail = await getArtifactDetail(handle.db, targets.artifactId);
     expect(detail?.suites).toEqual([
       { id: targets.suiteId, slug: 'suite', name: 'Suite', nameShared: false },
@@ -545,7 +545,7 @@ describe('user metadata editing (issue #64)', () => {
 
 describe('listArtifacts', () => {
   it('returns an empty list for an empty database', async () => {
-    expect(await listArtifacts(getHandle().db)).toEqual([]);
+    expect((await listArtifacts(getHandle().db)).items).toEqual([]);
     expect(await hasArtifacts(getHandle().db)).toBe(false);
     await importArtifactVersion(getHandle(), artifactInput('v1'));
     expect(await hasArtifacts(getHandle().db)).toBe(true);
@@ -564,7 +564,7 @@ describe('listArtifacts', () => {
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
 
-    const list = await listArtifacts(handle.db);
+    const list = (await listArtifacts(handle.db)).items;
     expect(list.map((a) => a.name)).toEqual(['Alpha', 'Zeta']);
     expect(list[0]).toEqual({
       id: 'art_empty',
@@ -625,7 +625,7 @@ describe('listArtifacts', () => {
       error: null,
     });
 
-    const [item] = await listArtifacts(handle.db);
+    const [item] = (await listArtifacts(handle.db)).items;
     expect(item?.latestEvaluation).toEqual({
       runId: newer,
       verdict: 'improved',
@@ -670,7 +670,7 @@ describe('listArtifacts', () => {
       warnings: ['w'],
       error: 'failed',
     });
-    const [item] = await listArtifacts(handle.db);
+    const [item] = (await listArtifacts(handle.db)).items;
     expect(item?.latestEvaluation).toMatchObject({
       status: 'error',
       verdict: null,
@@ -731,7 +731,7 @@ describe('listArtifacts filters', () => {
   it('lists repositories and occurrence counts of artifacts from several repositories', async () => {
     const handle = getHandle();
     const { ids } = await seedTwoRepositories(handle);
-    const list = await listArtifacts(handle.db);
+    const list = (await listArtifacts(handle.db)).items;
     expect(list.map((a) => [a.name, a.type, a.repositories, a.occurrenceCount])).toEqual([
       ['Agents', 'instruction', [{ id: ids.client, name: 'client' }], 1],
       ['Review', 'skill', [{ id: ids.team, name: 'team' }], 2],
@@ -742,7 +742,7 @@ describe('listArtifacts filters', () => {
     const handle = getHandle();
     const { ids } = await seedTwoRepositories(handle);
     const names = async (filter: Parameters<typeof listArtifacts>[1]) =>
-      (await listArtifacts(handle.db, filter)).map((a) => a.name);
+      (await listArtifacts(handle.db, filter)).items.map((a) => a.name);
 
     expect(await names({})).toEqual(['Agents', 'Review']);
     expect(await names({ type: 'instruction' })).toEqual(['Agents']);
@@ -769,8 +769,8 @@ describe('listArtifacts filters', () => {
       .update(schema.artifactOccurrences)
       .set({ status: 'removed' })
       .where(eq(schema.artifactOccurrences.artifactId, review));
-    expect(await listArtifacts(handle.db, { repository: ids.team })).toEqual([]);
-    expect((await listArtifacts(handle.db, { q: 'review' }))[0]).toMatchObject({
+    expect((await listArtifacts(handle.db, { repository: ids.team })).items).toEqual([]);
+    expect((await listArtifacts(handle.db, { q: 'review' })).items[0]).toMatchObject({
       repositories: [],
       occurrenceCount: 0,
     });

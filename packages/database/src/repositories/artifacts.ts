@@ -23,6 +23,7 @@ import type {
   ArtifactBundle,
   ArtifactFormat,
   ArtifactType,
+  DisplayStatus,
   MoveCandidate,
 } from '@directivebench/core';
 import {
@@ -35,6 +36,7 @@ import {
   nowIso,
   parseArtifactFile,
   parseFrontmatter,
+  runDisplayStatus,
   sha256,
   slugify,
   unseenOccurrencePaths,
@@ -1849,9 +1851,9 @@ async function readPossibleDuplicates(
 }
 
 /**
- * Filters of the artifacts list (SPEC-101 FR-101-11 subset). Every field is optional and they
- * combine with AND. Values are compared exactly, except `q`, a case-insensitive substring of the
- * name or description.
+ * Filters of the artifacts list (SPEC-101 FR-101-11 subset, SPEC-129). Every field is optional and
+ * they combine with AND. Values are compared exactly, except `q`, a case-insensitive substring of
+ * the name or description.
  */
 export interface ArtifactListFilter {
   q?: string;
@@ -1860,6 +1862,38 @@ export interface ArtifactListFilter {
   category?: string;
   /** A repository id: artifacts with an active occurrence in that repository. */
   repository?: string;
+}
+
+export const ARTIFACT_LIST_SORTS = ['name', 'type', 'score', 'delta', 'evaluated'] as const;
+export type ArtifactListSort = (typeof ARTIFACT_LIST_SORTS)[number];
+export type ArtifactListDirection = 'asc' | 'desc';
+
+/** How the list is ordered and which page is shown; never part of the bulk action (SPEC-129). */
+export interface ArtifactListView {
+  sort?: ArtifactListSort;
+  dir?: ArtifactListDirection;
+  /** 1-based; clamped to the last page. */
+  page?: number;
+}
+
+/** Rows per page of the artifacts list (SPEC-101 FR-101-11, SPEC-129 Q6). */
+export const ARTIFACT_LIST_PAGE_SIZE = 50;
+
+export interface ArtifactListPage {
+  items: ArtifactListItem[];
+  /** Every match, on all pages. */
+  total: number;
+  /** The page shown, after clamping to `1..pageCount`. */
+  page: number;
+  /** At least 1, also for an empty list. */
+  pageCount: number;
+  /** The page asked for, so the caller can tell the user it was clamped. */
+  requestedPage: number;
+}
+
+/** The default direction of each sort key: text ascending, numbers and dates newest first. */
+export function defaultListDirection(sort: ArtifactListSort): ArtifactListDirection {
+  return sort === 'name' || sort === 'type' ? 'asc' : 'desc';
 }
 
 interface RunSummaryShape {
@@ -1885,23 +1919,61 @@ function toLatestEvaluation(run: typeof benchmarkRuns.$inferSelect): LatestEvalu
   };
 }
 
+/** The values of an artifact's latest run the list filters and sorts by (SPEC-129). */
+interface LatestRunKeys {
+  runId: string;
+  status: DisplayStatus;
+  score: number | null;
+  delta: number | null;
+  /** When the run finished, or started when it has not: the "Last evaluation" column. */
+  evaluatedAt: string;
+}
+
 /**
- * Latest benchmark run per artifact (any version), keyed by artifact id. Callers pass a non-empty
- * `artifactIds` list.
+ * The latest run of each artifact, keyed by artifact id.
+ * "Latest" has one definition, `started_at` then run id, both descending, so the run a filter or
+ * sort used is the run the row shows on a tied timestamp. Only the summary fields the list needs
+ * are read, via `json_extract`, not the whole summary.
  */
-async function latestRunsByArtifact(
-  db: Database,
-  artifactIds: string[],
-): Promise<Map<string, LatestEvaluation>> {
-  const result = new Map<string, LatestEvaluation>();
-  const rows = await db
-    .select({ run: benchmarkRuns, artifactId: artifactVersions.artifactId })
+async function latestRunKeys(db: Database): Promise<Map<string, LatestRunKeys>> {
+  const ranked = db
+    .select({
+      runId: sql<string>`${benchmarkRuns.id}`.as('run_id'),
+      artifactId: sql<string>`${artifactVersions.artifactId}`.as('ranked_artifact_id'),
+      status: sql<string>`${benchmarkRuns.status}`.as('run_status'),
+      verdict: sql<string | null>`${benchmarkRuns.verdict}`.as('run_verdict'),
+      outcome: sql<string | null>`json_extract(${benchmarkRuns.summary}, '$.candidateOutcome')`.as(
+        'run_outcome',
+      ),
+      score: sql<number | null>`json_extract(${benchmarkRuns.summary}, '$.candidate.meanScore')`.as(
+        'run_score',
+      ),
+      delta: sql<number | null>`json_extract(${benchmarkRuns.summary}, '$.delta')`.as('run_delta'),
+      evaluatedAt:
+        sql<string>`coalesce(${benchmarkRuns.finishedAt}, ${benchmarkRuns.startedAt})`.as(
+          'run_evaluated_at',
+        ),
+      rank: sql<number>`row_number() over (partition by ${artifactVersions.artifactId} order by ${benchmarkRuns.startedAt} desc, ${benchmarkRuns.id} desc)`.as(
+        'run_rank',
+      ),
+    })
     .from(benchmarkRuns)
     .innerJoin(artifactVersions, eq(benchmarkRuns.artifactVersionId, artifactVersions.id))
-    .where(inArray(artifactVersions.artifactId, artifactIds))
-    .orderBy(desc(benchmarkRuns.startedAt));
+    .as('ranked_runs');
+  const rows = await db.select().from(ranked).where(eq(ranked.rank, 1));
+  const result = new Map<string, LatestRunKeys>();
   for (const row of rows) {
-    if (!result.has(row.artifactId)) result.set(row.artifactId, toLatestEvaluation(row.run));
+    result.set(row.artifactId, {
+      runId: row.runId,
+      status: runDisplayStatus({
+        status: row.status,
+        verdict: row.verdict,
+        summary: { candidateOutcome: row.outcome },
+      }),
+      score: row.score,
+      delta: row.delta,
+      evaluatedAt: row.evaluatedAt,
+    });
   }
   return result;
 }
@@ -1961,20 +2033,145 @@ function listTextQuery(filter: ArtifactListFilter): string {
   return filter.q?.trim().toLowerCase() ?? '';
 }
 
+/** What the list sorts, filters and pages on, for one matching artifact (SPEC-129). */
+interface ListKey {
+  id: string;
+  name: string;
+  type: string;
+  run: LatestRunKeys | null;
+}
+
+/** Where a batch of `matchingListKeys` starts and how many artifact rows it reads. */
+interface ListKeyBatch {
+  /** After this row in the order name, then id; absent for the first batch. */
+  after?: { id: string; name: string };
+  limit: number;
+}
+
+/**
+ * The one definition of "the artifacts the list shows" (SPEC-129): `listArtifacts`, and through
+ * `collectListedIds` the bulk category action, both read it. It applies the SQL conditions, then
+ * `q` in JavaScript, and attaches each artifact's latest run. Without `batch` it reads every
+ * match; with one, at most `batch.limit` artifact rows after `batch.after`, and `next` is where
+ * the following batch starts (the last row read, before the JavaScript filters), absent after the
+ * last batch. A batch attaches runs only when a filter needs them: the bulk path reads ids only.
+ */
+async function matchingListKeys(
+  db: Database,
+  filter: ArtifactListFilter,
+  batch?: ListKeyBatch,
+): Promise<{ keys: ListKey[]; next: { id: string; name: string } | undefined }> {
+  const after = batch?.after
+    ? or(
+        gt(artifacts.name, batch.after.name),
+        and(eq(artifacts.name, batch.after.name), gt(artifacts.id, batch.after.id)),
+      )
+    : undefined;
+  const query = db
+    .select({
+      id: artifacts.id,
+      name: artifacts.name,
+      type: artifacts.type,
+      description: artifacts.description,
+    })
+    .from(artifacts)
+    .where(and(...listConditions(db, filter), after))
+    .orderBy(artifacts.name, artifacts.id);
+  const rows = batch ? await query.limit(batch.limit) : await query;
+  const q = listTextQuery(filter);
+  const matching = rows.filter((row) => !q || matchesText(row, q));
+  const runs = batch ? new Map<string, LatestRunKeys>() : await latestRunKeys(db);
+  const keys = matching.map((row) => ({
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    run: runs.get(row.id) ?? null,
+  }));
+  return { keys, next: batch && rows.length === batch.limit ? rows.at(-1) : undefined };
+}
+
+/** Binary order, as SQLite's default collation orders the list today. */
+function compareText(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+/**
+ * The value a key is sorted by, `null` when it has none. A run without a score or delta, or no
+ * run at all, has none (SPEC-129: empty values sort last in both directions).
+ */
+function sortValue(key: ListKey, sort: ArtifactListSort): string | number | null {
+  switch (sort) {
+    case 'name':
+      return key.name;
+    case 'type':
+      return key.type;
+    case 'score':
+      return key.run?.score ?? null;
+    case 'delta':
+      return key.run?.delta ?? null;
+    case 'evaluated':
+      return key.run?.evaluatedAt ?? null;
+  }
+}
+
+/** A total order: the sort key in `dir` with empty values last, then name, then id. */
+function compareListKeys(
+  sort: ArtifactListSort,
+  dir: ArtifactListDirection,
+): (a: ListKey, b: ListKey) => number {
+  const sign = dir === 'asc' ? 1 : -1;
+  return (a, b) => {
+    const left = sortValue(a, sort);
+    const right = sortValue(b, sort);
+    if (left !== right) {
+      if (left === null) return 1;
+      if (right === null) return -1;
+      const order =
+        typeof left === 'number' && typeof right === 'number'
+          ? left - right
+          : compareText(String(left), String(right));
+      if (order !== 0) return sign * order;
+    }
+    return compareText(a.name, b.name) || compareText(a.id, b.id);
+  };
+}
+
+/**
+ * One page of the artifacts list (SPEC-101 FR-101-11, SPEC-129): every artifact `filter`
+ * matches, ordered by `view` (name ascending by default), `ARTIFACT_LIST_PAGE_SIZE` per page. Only
+ * the shown page is hydrated with versions, categories, occurrences and its latest run. A page past
+ * the last shows the last page. Read it in one `withReadTransaction` with `listArtifactIds` when
+ * both describe one page.
+ */
 export async function listArtifacts(
   db: Database,
   filter: ArtifactListFilter = {},
-): Promise<ArtifactListItem[]> {
-  const q = listTextQuery(filter);
-  const rows = (
-    await db
-      .select({ ...getTableColumns(artifacts), nameShared: artifactNameShared })
-      .from(artifacts)
-      .where(and(...listConditions(db, filter)))
-      .orderBy(artifacts.name, artifacts.id)
-  ).filter((row) => !q || matchesText(row, q));
-  const ids = rows.map((r) => r.id);
+  view: ArtifactListView = {},
+): Promise<ArtifactListPage> {
+  const sort = view.sort ?? 'name';
+  const dir = view.dir ?? defaultListDirection(sort);
+  const { keys } = await matchingListKeys(db, filter);
+  keys.sort(compareListKeys(sort, dir));
+  const total = keys.length;
+  const pageCount = Math.max(1, Math.ceil(total / ARTIFACT_LIST_PAGE_SIZE));
+  const requestedPage = view.page ?? 1;
+  const page = Math.min(Math.max(1, requestedPage), pageCount);
+  const shown = keys.slice((page - 1) * ARTIFACT_LIST_PAGE_SIZE, page * ARTIFACT_LIST_PAGE_SIZE);
+  return { items: await hydrateListItems(db, shown), total, page, pageCount, requestedPage };
+}
+
+/** The rows of one page, in the order of `keys`. */
+async function hydrateListItems(db: Database, keys: ListKey[]): Promise<ArtifactListItem[]> {
+  const ids = keys.map((key) => key.id);
   if (ids.length === 0) return [];
+  const rows = await db
+    .select({ ...getTableColumns(artifacts), nameShared: artifactNameShared })
+    .from(artifacts)
+    .where(inArray(artifacts.id, ids));
+  // In the keys' order; every id is in `rows`, read in the same snapshot as the keys.
+  const position = new Map(ids.map((id, index) => [id, index]));
+  rows.sort((a, b) => Number(position.get(a.id)) - Number(position.get(b.id)));
 
   const versions = await db
     .select({
@@ -2013,7 +2210,14 @@ export async function listArtifacts(
     .select({ artifactId: artifactBenchmarkAssignments.artifactId })
     .from(artifactBenchmarkAssignments)
     .where(inArray(artifactBenchmarkAssignments.artifactId, ids));
-  const latest = await latestRunsByArtifact(db, ids);
+  // The run each key was filtered and sorted by, never a re-derived "latest" (SPEC-129).
+  const runIds = keys.flatMap((key) => (key.run ? [key.run.runId] : []));
+  const runs =
+    runIds.length === 0
+      ? []
+      : await db.select().from(benchmarkRuns).where(inArray(benchmarkRuns.id, runIds));
+  const runById = new Map(runs.map((run) => [run.id, toLatestEvaluation(run)]));
+  const runIdOf = new Map(keys.flatMap((key) => (key.run ? [[key.id, key.run.runId]] : [])));
   const duplicateGroups = await possibleDuplicateGroups(db);
 
   // Grouped once, so building the rows is linear in the number of related rows (NFR-101-01).
@@ -2052,7 +2256,7 @@ export async function listArtifacts(
       occurrenceCount: found.length,
       missing: found.length === 0,
       benchmarkCount: assignmentsOf(row.id).length,
-      latestEvaluation: latest.get(row.id) ?? null,
+      latestEvaluation: runById.get(runIdOf.get(row.id) ?? '') ?? null,
       possibleDuplicates: otherDuplicates(duplicateGroups, row),
       nameShared: row.nameShared,
     };
@@ -2063,46 +2267,36 @@ export async function listArtifacts(
 const LISTED_ID_BATCH_SIZE = 1_000;
 
 /**
- * The first `keep` ids the list shows for `filter`, in the list's order (name, then id), and
- * whether it lists more. Reads `id`, `name` and `description` in batches ordered as the list
- * (keyset on name and id) and matches `q` in JavaScript, so at most `keep` ids and one batch of
- * rows are held at a time; with `q` every row the SQL conditions leave can still be read
- * (SPEC-124 §8.2).
+ * The first `keep` ids the list matches for `filter`, ordered by name, then id, and whether it
+ * matches more. Reads `matchingListKeys` in keyset batches ordered by name and id, so at most
+ * `keep` ids and one batch of rows are held at a time (SPEC-124 §8.2). The order is the
+ * fingerprint's, never the page's sort: the bulk action covers every page in any order.
  */
 async function collectListedIds(
   db: Database,
   filter: ArtifactListFilter,
   keep: number,
 ): Promise<{ ids: string[]; more: boolean }> {
-  const conditions = listConditions(db, filter);
-  const q = listTextQuery(filter);
   const ids: string[] = [];
-  /** Where the next batch starts: after the last row read, in the list's order. */
-  let after: SQL | undefined;
+  let after: { id: string; name: string } | undefined;
   for (;;) {
-    const rows: { id: string; name: string; description: string | null }[] = await db
-      .select({ id: artifacts.id, name: artifacts.name, description: artifacts.description })
-      .from(artifacts)
-      .where(and(...conditions, after))
-      .orderBy(artifacts.name, artifacts.id)
-      .limit(LISTED_ID_BATCH_SIZE);
-    for (const row of rows) {
-      if (q && !matchesText(row, q)) continue;
+    const { keys, next } = await matchingListKeys(db, filter, {
+      after,
+      limit: LISTED_ID_BATCH_SIZE,
+    });
+    for (const key of keys) {
       if (ids.length === keep) return { ids, more: true };
-      ids.push(row.id);
+      ids.push(key.id);
     }
-    const last = rows[LISTED_ID_BATCH_SIZE - 1];
-    if (!last) return { ids, more: false };
-    after = or(
-      gt(artifacts.name, last.name),
-      and(eq(artifacts.name, last.name), gt(artifacts.id, last.id)),
-    );
+    if (!next) return { ids, more: false };
+    after = next;
   }
 }
 
 /**
- * The ids `listArtifacts(db, filter)` lists, in the same order, without loading versions, runs
- * and occurrences (SPEC-124 §8.2): the bulk category action recomputes the list with it.
+ * The ids `listArtifacts(db, filter)` matches on all its pages, ordered by name, then id, without
+ * loading versions, runs and occurrences (SPEC-124 §8.2): the bulk category action recomputes the
+ * list with it.
  */
 export async function listArtifactIds(
   db: Database,

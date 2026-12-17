@@ -229,7 +229,7 @@ describe('applyRepositoryScan marks missing occurrences (SPEC-125)', () => {
       evaluations: [{ runId }],
     });
     expect(missing?.versions.map((v) => v.version)).toEqual([1]);
-    const listed = await listArtifacts(handle.db);
+    const listed = (await listArtifacts(handle.db)).items;
     expect(listed.find((a) => a.id === artifactId)).toMatchObject({
       missing: true,
       occurrenceCount: 0,

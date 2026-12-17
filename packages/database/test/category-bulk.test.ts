@@ -86,10 +86,22 @@ async function assignmentCount(handle: DatabaseHandle): Promise<number> {
   return handle.db.$count(schema.artifactCategories);
 }
 
-/** What the page posts: its filter and the fingerprint of the ids it listed. */
+/** The ids `listArtifacts` shows on all its pages, in the default order (name, then id). */
+async function allListedIds(
+  handle: DatabaseHandle,
+  filter: ArtifactListFilter = {},
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (let page = 1; ; page += 1) {
+    const listed = await listArtifacts(handle.db, filter, { page });
+    ids.push(...listed.items.map((a) => a.id));
+    if (page >= listed.pageCount) return ids;
+  }
+}
+
+/** What the page posts: its filter and the fingerprint of the ids it listed on every page. */
 async function posted(handle: DatabaseHandle, filter: ArtifactListFilter = {}) {
-  const ids = (await listArtifacts(handle.db, filter)).map((a) => a.id);
-  return { filter, listFingerprint: idListFingerprint(ids) };
+  return { filter, listFingerprint: idListFingerprint(await allListedIds(handle, filter)) };
 }
 
 describe('listArtifactIds', () => {
@@ -101,7 +113,7 @@ describe('listArtifactIds', () => {
     const delta = await artifact(handle, 'delta', { repository: 'client' });
     const estimation = await category(handle, 'Estimation');
     await assignArtifactCategory(handle, delta, estimation.id);
-    const [team] = (await listArtifacts(handle.db, { q: 'alpha' }))[0]?.repositories ?? [];
+    const [team] = (await listArtifacts(handle.db, { q: 'alpha' })).items[0]?.repositories ?? [];
     const filters: ArtifactListFilter[] = [
       {},
       { q: 'ÄRGER' },
@@ -117,7 +129,7 @@ describe('listArtifactIds', () => {
     ];
     for (const filter of filters) {
       expect(await listArtifactIds(handle.db, filter), JSON.stringify(filter)).toEqual(
-        (await listArtifacts(handle.db, filter)).map((a) => a.id),
+        await allListedIds(handle, filter),
       );
     }
     expect(await listArtifactIds(handle.db, { q: 'ärger' })).toHaveLength(1);
@@ -129,7 +141,7 @@ describe('listArtifactIds', () => {
     insertArtifacts(handle, 2_345, (i) => `same-${i % 7}`);
     for (const filter of [{}, { q: 'ärger' }, { q: 'same-3' }] satisfies ArtifactListFilter[]) {
       const ids = await listArtifactIds(handle.db, filter);
-      expect(ids).toEqual((await listArtifacts(handle.db, filter)).map((a) => a.id));
+      expect(ids).toEqual(await allListedIds(handle, filter));
       expect(new Set(ids).size).toBe(ids.length);
     }
     expect(await listArtifactIds(handle.db)).toHaveLength(2_345);
@@ -144,7 +156,7 @@ describe('setCategoryForListedArtifacts', () => {
     await artifact(handle, 'gamma', { repository: 'client' });
     const clientA = await category(handle, 'Client A');
     await assignArtifactCategory(handle, beta, clientA.id);
-    const [team] = (await listArtifacts(handle.db, { q: 'alpha' }))[0]?.repositories ?? [];
+    const [team] = (await listArtifacts(handle.db, { q: 'alpha' })).items[0]?.repositories ?? [];
     const filter = { repository: team?.id as string };
     expect(
       await setCategoryForListedArtifacts(handle, {
@@ -184,9 +196,9 @@ describe('setCategoryForListedArtifacts', () => {
     ).toEqual({ status: 'done', changed: 1, unchanged: 1, category: clientA });
     // The unlisted artifact and the other category keep their assignments.
     expect(await assignmentCount(handle)).toBe(2);
-    expect((await listArtifacts(handle.db, { category: clientA.slug })).map((a) => a.id)).toEqual([
-      gamma,
-    ]);
+    expect(
+      (await listArtifacts(handle.db, { category: clientA.slug })).items.map((a) => a.id),
+    ).toEqual([gamma]);
   });
 
   it('names the category as it is now (renamed before the submit)', async () => {

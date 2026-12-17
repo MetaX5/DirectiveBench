@@ -2,9 +2,11 @@ import { ARTIFACT_TYPES } from '@directivebench/core';
 import {
   hasArtifacts,
   listActiveCategoryNames,
+  listArtifactIds,
   listArtifacts,
   listCategories,
   listRepositories,
+  withReadTransaction,
   type ArtifactListItem,
 } from '@directivebench/database';
 import type { Metadata } from 'next';
@@ -73,17 +75,21 @@ export default async function ArtifactsPage({
   });
   const ignored = [...invalid, ...unknown];
   const filtered = Object.keys(filter).length > 0;
-  const artifacts = await listArtifacts(handle.db, filter);
+  // The page and the bulk row's ids come from one snapshot (SPEC-124 §19, SPEC-129).
+  const { list, listedIds } = await withReadTransaction(handle, async (db) => ({
+    list: await listArtifacts(db, filter),
+    listedIds: await listArtifactIds(db, filter),
+  }));
+  const artifacts = list.items;
   const registryEmpty = artifacts.length === 0 && (!filtered || !(await hasArtifacts(handle.db)));
   const repositories = repositoryOptions(registered);
   // Active categories, plus the filtered one when it is archived (FR-124-15).
   const categories = categoryFilterOptions(allCategories, filter.category);
   const notice = filterNotice(invalid, unknown);
-  // The bulk row's count and fingerprint come from the one list result the table renders, so
-  // they never describe artifacts the user did not see (SPEC-124 FR-124-13). Once the list
-  // paginates (issue 53) they must cover every match, not one page (§19).
+  // The bulk row's count and fingerprint cover every match on every page, read in the same
+  // snapshot as the table (SPEC-124 FR-124-13, §19).
   const bulk = bulkCategoryModel({
-    listedIds: artifacts.map((a) => a.id),
+    listedIds,
     filter,
     invalid: ignored,
     active: await listActiveCategoryNames(handle.db),
