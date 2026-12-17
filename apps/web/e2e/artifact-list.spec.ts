@@ -233,9 +233,21 @@ test.describe.serial('artifacts list sorting, pagination, filters and chips (SPE
     await expect(chips.getByRole('listitem')).toHaveCount(3);
     await expect(page.getByRole('columnheader', { name: 'Name, sorted descending' })).toBeVisible();
 
-    for (const label of ['Type: skill', 'Show: All']) {
-      await chips.getByRole('link', { name: `Remove filter ${label}` }).click();
-    }
+    // The form shows what the URL applies after a client-side removal, and submitting it does not
+    // bring a removed filter back (Codex review round 1).
+    await chips.getByRole('link', { name: 'Remove filter Type: skill' }).click();
+    await expect(chips.getByRole('listitem')).toHaveCount(2);
+    await expect(page.locator('select[name="type"]')).toHaveValue('');
+    await expect(page.locator('select[name="lifecycle"]')).toHaveValue('all');
+    await page.getByRole('button', { name: 'Filter' }).click();
+    await expect(page).toHaveURL(/type=&/);
+    await expect(chips.getByRole('listitem')).toHaveText([/^Repository: list-e2e/, /^Show: All/]);
+    // Submitting the form keeps the order (hidden fields).
+    await expect(page).toHaveURL(/sort=name&dir=desc/);
+
+    await chips.getByRole('link', { name: 'Remove filter Show: All' }).click();
+    await expect(chips.getByRole('listitem')).toHaveCount(1);
+    await expect(page.locator('select[name="lifecycle"]')).toHaveValue('');
     await chips.getByRole('link', { name: /Remove filter Repository/ }).click();
     await expect(page).toHaveURL(/\/artifacts\?sort=name&dir=desc#artifact-filters$/);
     await expect(page.getByRole('list', { name: 'Applied filters' })).toHaveCount(0);

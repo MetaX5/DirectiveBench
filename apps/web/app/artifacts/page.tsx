@@ -38,6 +38,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Pagination } from '@/components/ui/pagination';
 import {
+  artifactListHref,
   FILTER_CHIPS_ID,
   FILTER_FORM_ID,
   LIFECYCLE_OPTIONS,
@@ -149,7 +150,10 @@ export default async function ArtifactsPage({
       />
       <Card>
         <CardContent>
+          {/* Keyed by the applied list: a chip's Remove link navigates on the client, where an
+              uncontrolled field keeps its old value, so the form remounts with the URL's values. */}
           <form
+            key={artifactListHref(filter, view)}
             id={FILTER_FORM_ID}
             tabIndex={-1}
             className="mb-4 flex flex-wrap items-end gap-inline outline-none"

@@ -56,38 +56,85 @@ Playwright scenarios of those steps; Storybook for the new `Pagination` componen
 
 ## Progress
 
+PR: #325
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: sorting and pagination
 
-- [ ] 1.1 Move display status functions to core
-- [ ] 1.2 withReadTransaction
-- [ ] 1.3 matchingListKeys and paged listArtifacts
-- [ ] 1.4 Parse sort, dir and page; header and pagination models
-- [ ] 1.5 Pagination component
-- [ ] 1.6 Page sorting and pagination with Playwright
-- [ ] 1.7 NFR-101-01 measurement
+- [x] 1.1 Move display status functions to core — fb1bb8e, 7c46349
+- [x] 1.2 withReadTransaction — 5a3ecdb
+- [x] 1.3 matchingListKeys and paged listArtifacts — c46f388
+- [x] 1.4 Parse sort, dir and page; header and pagination models — 13e1cf4
+- [x] 1.5 Pagination component — 71a78f7
+- [x] 1.6 Page sorting and pagination with Playwright — de6b6a1
+- [x] 1.7 NFR-101-01 measurement — cc674c9
 
 ### Phase 2: more filters and lifecycle
 
-- [ ] 2.1 Database filters format, tag, status and lifecycle
-- [ ] 2.2 Web parsing and models for the new filters
-- [ ] 2.3 Page controls and Playwright for the new filters
+- [x] 2.1 Database filters format, tag, status and lifecycle — b4ef72b
+- [x] 2.2 Web parsing and models for the new filters — 1fec91a, fd73c1f
+- [x] 2.3 Page controls and Playwright for the new filters — de6b6a1
 
 ### Phase 4: chips
 
-- [ ] 4.1 filterChips model
-- [ ] 4.2 Chip list on the page with Playwright
+- [x] 4.1 filterChips model — fd73c1f
+- [x] 4.2 Chip list on the page with Playwright — de6b6a1
 
 ## Decisions
 
+- The bulk fingerprint keeps the order name, then id, whatever the page's sort: the bulk action
+  covers every page, so it never depends on the view (SPEC-124 §19).
+- `lifecycle=active` in the URL parses to no filter, so the default gets no chip and does not count
+  as a filter for "Clear filters" or the bulk "No filter is set" sentence.
+- The bulk confirmation names its scope per lifecycle: "every active artifact" (default), "every
+  missing artifact" (Show: Missing alone) and "every artifact in the registry" (Show: All alone).
+- A tag from the URL is read as stored (trimmed, lower-cased) through the existing `tagSchema`.
+- Focus after a chip's Remove link: a small client component focuses the fragment target
+  (`#filters`, or `#artifact-filters` once no chip is left), because Next.js only scrolls to a
+  fragment. It acts only while focus is on `<body>`.
+- No `benchmark_runs` index: the NFR budget is met without it (below).
+
 ## Work performed
+
+See Progress for the commits. `listArtifacts(db, filter, view)` now returns `ArtifactListPage`;
+one `matchingListKeys` feeds the list and the bulk id collection; the latest run per artifact is
+chosen by a window query (`started_at`, then id) and the row shows that same run. The Pagination
+primitive (stories, docs page, catalogue) was built by a subagent with a fixed file list.
 
 ## Verification
 
+| Command | Result |
+| --- | --- |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm verify:pack` | pass; unit tests web 696, database 410, core 363, runner 322, benchmark-engine 541, agent-adapters 405 (+3 skipped), cli 216; 100 % coverage gate held |
+| `pnpm test:e2e` (full) | 225 passed, 1 failed (chip test race, fixed and rerun: 6/6) |
+| `pnpm test:storybook` | 72 files, 366 tests passed |
+| `vitest --config vitest.storybook.config.ts` (web) | 366 passed after the core subpath fix |
+| NFR-101-01, `artifact-list-scale.test.ts`, 10,000 artifacts with versions, occurrences, categories and 6,667 runs, median of 10 | default view 63 ms, sort by score 64 ms, last page 62 ms (budget 300 ms) |
+
+Not verified: Node 22.16 (`oldest-node` CI job) locally; the window function needs SQLite 3.25,
+well below what Node 22.16 bundles.
+
 ## Problems and deviations
 
+- Re-exporting `runDisplayStatus` from the core index broke 16 Storybook files (`node:buffer`
+  in the browser) while typecheck, lint and unit tests passed; fixed with a
+  `@directivebench/core/display-status` subpath export (7c46349).
+- Hiding missing artifacts by default changed seven existing e2e specs that list rows without an
+  active occurrence (raw-seeded rows, the missing-occurrence flows); they now ask for Show: All
+  or Missing. A chip's Remove link name contains the search text, so one spec's non-exact link
+  lookup became ambiguous and now uses `exact: true`.
+- The form submits empty fields too (`?q=&type=…`), as before this change.
+- Codex round 1 (needs-attention, medium): after a chip's client-side Remove navigation the
+  uncontrolled selects kept their old value, and submitting the form re-applied the removed
+  filter. Fixed by keying the form on the applied list; the chip e2e test now checks the select
+  and submits the form (red first: without the key the select still showed "skill"). The same
+  test raced its next click against the navigation; it now waits for each chip removal.
+
 ## Lessons recorded
+
+- Updated [2026-11-05 client components must not import core](../lessons/2026-11-05-client-components-must-not-import-core.md):
+  a browser-reachable `lib/` re-export of a core value breaks Storybook; give it a subpath export.
 
 ## Follow-ups
 
