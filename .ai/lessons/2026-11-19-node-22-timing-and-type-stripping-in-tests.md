@@ -40,3 +40,13 @@ measured 0.2 to 2.9 on a busy machine, and `--single-threaded-gc` did not help (
 - Do not tighten a linear-time bound for one shape on old Node; probe the ratio with both
   clocks first (a temporary test that runs `linearTimeRatio` five times and writes the values
   to a file, since Vitest hides console output of passing tests).
+
+## Update 2026-12-17 (issue #330)
+
+- A control that checks the strict bound (`MAX_LINEAR_RATIO`) for synchronous code means nothing
+  without the thread clock, where that bound is not used: the N^1.5 control measured 2.3 and 2.6
+  on the `oldest-node` job and now runs only where `hasThreadClock` is true.
+- Give a ratio control a baseline with the same allocation profile as the code it measures: an
+  allocating baseline (`textBaseline`) against non-allocating code keeps the ratio low under the
+  process clock (4.8 to 5.4 against 5.1 to 6.4 with a non-allocating baseline, Node 22.16).
+

@@ -52,3 +52,11 @@ in six packages. The causes that hid behind the most failures:
 Before adding a test that touches paths, processes, permissions or timing, check it against the
 list above. The `Unit tests (Windows)` job runs the gated packages on every PR; a new failure
 there is a Windows bug or a non-portable test, not noise.
+
+## Update 2026-12-17 (issue #331)
+
+Tests that migrate a fresh SQLite database on disk take 0.7 to 1 s each on the Windows runner and
+sometimes stall past vitest's 5 s test and 10 s hook defaults. Such a package spreads
+`diskTestTimeouts()` from `vitest.shared.ts` into its config: 30 s on Windows, the defaults on
+Linux and macOS, where a hang still fails fast.
+
