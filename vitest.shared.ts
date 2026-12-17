@@ -26,3 +26,20 @@ export function fullCoverage(include: string[], exclude: string[] = []): Coverag
 export const tempDirGuard = fileURLToPath(
   new URL('./test-support/temp-dir-guard.ts', import.meta.url),
 );
+
+/**
+ * Per-test and per-hook timeout on Windows for packages whose tests create and migrate SQLite
+ * databases on disk. On the Windows CI runner file creation, syncing and removal are several
+ * times slower than on Linux and stall now and then: tests that take 0.7 to 1 s there passed
+ * vitest's 5 s test and 10 s hook defaults on some runs and not on others (issue #331). Linux and
+ * macOS keep the defaults, so a test that really hangs still fails fast where coverage is
+ * enforced.
+ */
+export const WINDOWS_DISK_TEST_TIMEOUT_MS = 30_000;
+
+/** Vitest timeouts for `WINDOWS_DISK_TEST_TIMEOUT_MS` on Windows; the defaults elsewhere. */
+export function diskTestTimeouts(): { testTimeout?: number; hookTimeout?: number } {
+  return process.platform === 'win32'
+    ? { testTimeout: WINDOWS_DISK_TEST_TIMEOUT_MS, hookTimeout: WINDOWS_DISK_TEST_TIMEOUT_MS }
+    : {};
+}
