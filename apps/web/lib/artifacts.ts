@@ -52,7 +52,7 @@ function single(params: SearchParams, name: string): string | undefined | null {
   return raw === undefined || raw === '' ? undefined : raw;
 }
 
-function parseField<S extends z.ZodType>(
+export function parseField<S extends z.ZodType>(
   params: SearchParams,
   name: string,
   schema: S,
