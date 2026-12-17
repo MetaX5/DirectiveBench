@@ -71,6 +71,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
+      - name: Keep Defender real-time scanning off the workspace and temp directories
+        # Disk tests (SQLite, git on real repositories, temp directories) stalled for 30-60 s and
+        # hit EPERM on cleanup on some runs (issue #331); real-time scanning holds files open.
+        # The status lines show whether scanning was on before the exclusion.
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP
+          (Get-MpPreference).ExclusionPath
       - name: Packages that pass on Windows (gated)
         # One package at a time: run 44632322366 timed out two database tests at 5 s while the
         # benchmark-engine suite ran beside them on the 4-core runner.
