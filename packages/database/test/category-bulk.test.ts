@@ -149,7 +149,9 @@ describe('listArtifactIds', () => {
       expect(new Set(ids).size).toBe(ids.length);
     }
     expect(await listArtifactIds(handle.db, { lifecycle: 'all' })).toHaveLength(2_345);
-  });
+    // 2,345 rows paged 47 times per filter: 3.4 s on a green Linux coverage job and 7.1 s on a
+    // loaded one (PR #328), past the 5 s default, like the batched status test's 60 s.
+  }, 60_000);
 });
 
 describe('setCategoryForListedArtifacts', () => {

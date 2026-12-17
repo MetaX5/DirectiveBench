@@ -36,7 +36,7 @@ export async function seedLargeRegistry(handle: DatabaseHandle, count: number): 
   const version = sqlite.prepare(
     `insert into artifact_versions (id, artifact_id, version, content_hash, format, primary_file,
        files, parsed_metadata, created_at)
-     values (?, ?, 1, ?, 'skill-md', 'SKILL.md', '[]', '{}', ?)`,
+     values (?, ?, 1, ?, 'skill-md', 'SKILL.md', ?, '{}', ?)`,
   );
   const pointer = sqlite.prepare('update artifacts set source_version_id = ? where id = ?');
   const occurrence = sqlite.prepare(
@@ -58,7 +58,12 @@ export async function seedLargeRegistry(handle: DatabaseHandle, count: number): 
     const id = `art_large${n}`;
     const versionId = `ver_large${n}`;
     artifact.run(id, `large-${n}`, `large-${n}`, `Large fixture ${n}`, now, now);
-    version.run(versionId, id, `h${n}`, now);
+    // About 2 KB of text per version, so the search index has realistic content (SPEC-129 Phase 3).
+    const content = `# large-${n}\n\nLarge fixture body ${n}. ${'Review the diff and check the tests. '.repeat(50)}`;
+    const files = JSON.stringify([
+      { path: 'SKILL.md', sha256: `h${n}`, size: content.length, content },
+    ]);
+    version.run(versionId, id, `h${n}`, files, now);
     pointer.run(versionId, id);
     occurrence.run(
       `occ_large${n}`,

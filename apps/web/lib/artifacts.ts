@@ -35,7 +35,11 @@ export const categorySlugSchema = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
 const listParamSchemas = {
-  q: z.string().max(MAX_SEARCH_LENGTH),
+  // A control character is never part of a search; the database refuses one (SPEC-129).
+  q: z
+    .string()
+    .max(MAX_SEARCH_LENGTH)
+    .refine((value) => !/\p{Cc}/u.test(value)),
   type: z.enum(ARTIFACT_TYPES),
   category: categorySlugSchema,
   repository: z.string().regex(/^repo_[A-Za-z0-9_-]{1,64}$/),

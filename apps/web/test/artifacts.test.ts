@@ -125,6 +125,22 @@ describe('parseArtifactListParams', () => {
     }
   });
 
+  it('ignores a search with a control character, in the URL and in the bulk form (SPEC-129)', () => {
+    for (const q of ['a\u0000b', 'a\nb', 'a\tb', 'a\u007fb']) {
+      expect(parseArtifactListParams({ q, type: 'skill' }), JSON.stringify(q)).toEqual({
+        value: { type: 'skill' },
+        invalid: ['q'],
+      });
+      const data = new FormData();
+      data.set('q', q);
+      expect(parseArtifactListForm(data)).toEqual({
+        value: {},
+        invalid: ['q'],
+      });
+    }
+    expect(parseArtifactListParams({ q: 'zażółć 😀' }).value).toEqual({ q: 'zażółć 😀' });
+  });
+
   it('drops invalid and repeated values and names them', () => {
     expect(
       parseArtifactListParams({
