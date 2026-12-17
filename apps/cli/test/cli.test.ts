@@ -58,8 +58,8 @@ describe('runtime checks', () => {
   it('locates assets from source without depending on the working directory', () => {
     const assets = resolveAssets();
     expect(assets.mode).toBe('source');
-    expect(assets.migrationsDir).toMatch(/packages\/database\/migrations$/);
-    expect(assets.nextBin).toMatch(/next\/dist\/bin\/next$/);
+    expect(assets.migrationsDir).toMatch(/packages[\\/]database[\\/]migrations$/);
+    expect(assets.nextBin).toMatch(/next[\\/]dist[\\/]bin[\\/]next$/);
   });
 });
 

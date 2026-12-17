@@ -174,14 +174,19 @@ describe('benchmark init (SPEC-118 FR-118-20/21, AC-1, AC-14)', () => {
     ).toBe(ExitCode.Usage);
   });
 
-  it('propagates a target that cannot be inspected', async () => {
-    const dataDir = await dataDirWith(artifact('pdf'));
-    const cwd = tempDir();
-    chmodSync(cwd, 0o000);
-    await expect(benchmarkInitCommand({ dataDir, artifact: 'pdf', cwd })).rejects.toMatchObject({
-      code: 'EACCES',
-    });
-  });
+  // chmod 000 does not deny access on Windows (ACLs decide there), so nothing makes lstat fail
+  // with anything but ENOENT; the rethrow runs on Linux and macOS (issue 303).
+  it.skipIf(process.platform === 'win32')(
+    'propagates a target that cannot be inspected',
+    async () => {
+      const dataDir = await dataDirWith(artifact('pdf'));
+      const cwd = tempDir();
+      chmodSync(cwd, 0o000);
+      await expect(benchmarkInitCommand({ dataDir, artifact: 'pdf', cwd })).rejects.toMatchObject({
+        code: 'EACCES',
+      });
+    },
+  );
 
   it('names the closest matches for an unknown reference (exit 2)', async () => {
     const dataDir = await dataDirWith(artifact('estimate-project'), artifact('deploy'));

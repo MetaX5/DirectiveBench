@@ -33,6 +33,19 @@ in six packages. The causes that hid behind the most failures:
   has no FIFOs in the file system; without `O_NOFOLLOW` an open follows a link and only the
   identity check refuses it.
 
+Issue 303 (2026-12-16, `apps/cli`) added four more:
+
+- **An open SQLite connection locks its file.** `initialize` left the database open when a
+  migration failed; on Windows the test's cleanup then failed with `EPERM`. Close what you opened
+  on every error path.
+- **NTFS file ids exceed 2^53.** `stats.ino + 1` rounds back to `stats.ino`, so a test that
+  fakes a replaced directory with `ino + 1` changes nothing on Windows. Use a value that always
+  differs.
+- **A path below a file** gives `ENOTDIR` on POSIX and `ENOENT` on Windows. Simulate the error
+  code a test is about instead of provoking it through the file system.
+- **Windows starts no shell script**, and Node refuses `.cmd`/`.bat` without a shell. Tests that
+  run a fake `git` or `claude` script are POSIX-only.
+
 ## Lesson
 
 - Platform-dependent lookups key on `process.platform`, not on whether a variable happens to be

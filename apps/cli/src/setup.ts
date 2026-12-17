@@ -63,13 +63,16 @@ export async function initialize(
   const createdConfig = !existsSync(layout.config);
   const config = withConfigErrors(() => ensureInstallationId(layout.config));
 
-  let handle: DatabaseHandle;
+  let handle: DatabaseHandle | undefined;
   let appliedMigrations: number;
   try {
     handle = openDatabase(layout.database);
     appliedMigrations = (await migrateDatabase(handle, migrationsDir)).applied;
     await seedPredefinedCategories(handle.db);
   } catch (error) {
+    // An open connection keeps the database file locked on Windows (EPERM on removal), so a
+    // failed initialisation closes what it opened before it reports.
+    handle?.close();
     throw new CliError(
       `Database initialisation failed: ${(error as Error).message}`,
       ExitCode.DataDir,

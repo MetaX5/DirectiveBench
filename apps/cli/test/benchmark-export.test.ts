@@ -34,11 +34,11 @@ import {
 import { demoCommand } from '../src/commands';
 import { CliError, ExitCode } from '../src/runtime';
 
-// Every `mkdir`, `open` and `lstat` of the export passes through `fsHooks.before`, and every
-// `lstat` result through `fsHooks.afterLstat`, so a test can make one fail or win a race at an
-// exact point (lesson 2026-10-21: simulate errors the code cannot repair).
+// Every `mkdir`, `open`, `lstat` and `realpath` of the export passes through `fsHooks.before`,
+// and every `lstat` result through `fsHooks.afterLstat`, so a test can make one fail or win a race
+// at an exact point (lesson 2026-10-21: simulate errors the code cannot repair).
 const fsHooks = vi.hoisted(() => ({
-  before: null as null | ((op: 'mkdir' | 'open' | 'lstat', path: string) => void),
+  before: null as null | ((op: 'mkdir' | 'open' | 'lstat' | 'realpath', path: string) => void),
   afterLstat: null as null | ((path: string, stats: Stats) => void),
 }));
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -59,8 +59,15 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       fsHooks.afterLstat?.(String(path), stats);
       return stats;
     }) as typeof actual.lstat,
+    realpath: ((path: string, ...rest: never[]) => {
+      fsHooks.before?.('realpath', String(path));
+      return actual.realpath(path, ...rest);
+    }) as typeof actual.realpath,
   };
 });
+
+// NTFS file ids exceed 2^53, so `ino + 1` rounds back to `ino` on Windows (issue 303).
+const otherIno = (ino: number) => (ino === 1 ? 2 : 1);
 
 const fsError = (code: string) => Object.assign(new Error(`${code}: simulated`), { code });
 
@@ -213,14 +220,14 @@ const scratchDirs: string[] = [];
 
 /** A second scratch directory, removed with the first. */
 function newScratchSibling(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'db-cli-export-other-')));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'db-cli-export-other-')));
   scratchDirs.push(dir);
   return dir;
 }
 
 function newScratch(): string {
   // Canonical, as the export reports it (macOS's temporary directory is behind a symlink).
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'db-cli-export-out-')));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'db-cli-export-out-')));
   scratchDirs.push(dir);
   return dir;
 }
@@ -575,17 +582,19 @@ describe('benchmark export (SPEC-123 §6.4)', () => {
 
     it('rethrows unexpected file-system errors while preparing and claiming the target', async () => {
       const root = newScratch();
-      writeFileSync(join(root, 'file'), '');
-      // The parent's canonical path below a file: ENOTDIR, not a refusal.
-      await expect(exportRun(demoRunId, join(root, 'file', 'sub', 'export'))).rejects.toMatchObject(
-        { code: 'ENOTDIR' },
-      );
-      // lstat of the target below a file: ENOTDIR as well.
-      await expect(exportRun(demoRunId, join(root, 'file', 'export'))).rejects.toMatchObject({
-        code: 'ENOTDIR',
-      });
-
       const out = join(root, 'out');
+      // Simulated: below a file POSIX reports ENOTDIR, Windows ENOENT (issue 303). Any error but
+      // ENOENT from the parent's canonical path is rethrown, not turned into a refusal.
+      fsHooks.before = (op) => {
+        if (op === 'realpath') throw fsError('ENOTDIR');
+      };
+      await expect(exportRun(demoRunId, out)).rejects.toMatchObject({ code: 'ENOTDIR' });
+      // The first look at the target as well.
+      fsHooks.before = (op, path) => {
+        if (op === 'lstat' && path === out) throw fsError('ENOTDIR');
+      };
+      await expect(exportRun(demoRunId, out)).rejects.toMatchObject({ code: 'ENOTDIR' });
+
       fsHooks.before = (op, path) => {
         if (op === 'mkdir' && path === out) throw fsError('EACCES');
       };
@@ -652,8 +661,9 @@ describe('benchmark export (SPEC-123 §6.4)', () => {
     );
 
     it('skips the owner and mode check where the platform has no POSIX ids (Windows)', async () => {
-      // Windows has no `process.getuid`; its ACLs are a documented residual (FR-123-42).
-      vi.spyOn(process, 'getuid').mockReturnValue(undefined as never);
+      // Windows has no `process.getuid`; its ACLs are a documented residual (FR-123-42). Elsewhere
+      // the test takes it away.
+      if (process.getuid) vi.spyOn(process, 'getuid').mockReturnValue(undefined as never);
       expect((await exportRun(demoRunId, shared(0o777))).code).toBe(ExitCode.Ok);
     });
 
@@ -661,7 +671,7 @@ describe('benchmark export (SPEC-123 §6.4)', () => {
       const before = process.cwd();
       const out = newScratch();
       fsHooks.afterLstat = (path, stats) => {
-        if (path === '.') Object.assign(stats, { ino: stats.ino + 1 });
+        if (path === '.') Object.assign(stats, { ino: otherIno(stats.ino) });
       };
       await expect(exportRun(demoRunId, out)).rejects.toThrow(`${out} was replaced or moved`);
       expect(readdirSync(out)).toEqual([]);
@@ -743,18 +753,25 @@ describe('benchmark export (SPEC-123 §6.4)', () => {
       expect(readFileSync(`${manifestPath}.opened`, 'utf8')).toBe('');
     });
 
-    it('refuses a created directory that is not a directory owned by the user', async () => {
-      const out = newScratch();
-      fsHooks.afterLstat = (path, stats) => {
-        if (path === 'files') Object.assign(stats, { uid: stats.uid + 1 });
-      };
-      await expect(exportRun(demoRunId, out)).rejects.toThrow(/files was replaced or moved/);
+    // Windows has no POSIX owner ids (`process.getuid`), so the owner part of the check does not
+    // run there; its ACLs are a documented residual (FR-123-42, issue 303).
+    it.skipIf(process.platform === 'win32')(
+      'refuses a created directory owned by another user',
+      async () => {
+        const out = newScratch();
+        fsHooks.afterLstat = (path, stats) => {
+          if (path === 'files') Object.assign(stats, { uid: stats.uid + 1 });
+        };
+        await expect(exportRun(demoRunId, out)).rejects.toThrow(/files was replaced or moved/);
+      },
+    );
 
-      const second = join(out, 'second');
+    it('refuses a created directory that is not a directory', async () => {
+      const out = newScratch();
       fsHooks.afterLstat = (path, stats) => {
         if (path === 'files') Object.assign(stats, { isDirectory: () => false });
       };
-      await expect(exportRun(demoRunId, second)).rejects.toThrow(/files was replaced or moved/);
+      await expect(exportRun(demoRunId, out)).rejects.toThrow(/files was replaced or moved/);
     });
   });
 });
