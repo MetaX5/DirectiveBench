@@ -194,6 +194,13 @@ describe('artifact_search follows every writer (SPEC-129 Q2)', () => {
     await setArtifactNotes(handle.db, id, 'A note.');
     // total_changes() counts trigger writes too: only the artifacts row was written.
     expect(changes() - before).toBe(1);
+    // A write of the same values (a rescan refreshing unchanged source fields) re-indexes nothing.
+    const same = changes();
+    handle.sqlite.exec(
+      `update artifacts set name = name, slug = slug, description = description, tags = tags, source_version_id = source_version_id`,
+    );
+    handle.sqlite.exec('update artifact_versions set files = files');
+    expect(changes() - same).toBe(2);
     expectInSync(handle, 'notes');
   });
 

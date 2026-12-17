@@ -36,8 +36,14 @@ CREATE TRIGGER `artifact_search_artifact_insert` AFTER INSERT ON `artifacts` BEG
      WHERE `v`.`id` = NEW.`source_version_id`)
   );
 END;--> statement-breakpoint
+-- A rescan writes the source fields of every artifact it sees, usually unchanged: only a real
+-- change re-indexes the row.
 CREATE TRIGGER `artifact_search_artifact_update`
-AFTER UPDATE OF `name`, `slug`, `description`, `tags`, `source_version_id` ON `artifacts` BEGIN
+AFTER UPDATE OF `name`, `slug`, `description`, `tags`, `source_version_id` ON `artifacts`
+WHEN OLD.`name` IS NOT NEW.`name` OR OLD.`slug` IS NOT NEW.`slug`
+  OR OLD.`description` IS NOT NEW.`description` OR OLD.`tags` IS NOT NEW.`tags`
+  OR OLD.`source_version_id` IS NOT NEW.`source_version_id`
+BEGIN
   DELETE FROM `artifact_search` WHERE `rowid` = OLD.`rowid`;
   INSERT INTO `artifact_search` (`rowid`, `name`, `slug`, `description`, `tags`, `content`)
   VALUES (
@@ -62,7 +68,9 @@ CREATE TRIGGER `artifact_search_version_insert` AFTER INSERT ON `artifact_versio
   )
   WHERE `rowid` IN (SELECT `rowid` FROM `artifacts` WHERE `source_version_id` = NEW.`id`);
 END;--> statement-breakpoint
-CREATE TRIGGER `artifact_search_version_update` AFTER UPDATE OF `files` ON `artifact_versions` BEGIN
+CREATE TRIGGER `artifact_search_version_update` AFTER UPDATE OF `files` ON `artifact_versions`
+WHEN OLD.`files` IS NOT NEW.`files`
+BEGIN
   UPDATE `artifact_search`
   SET `content` = (
     SELECT group_concat(json_extract(`f`.`value`, '$.content'), char(10))
