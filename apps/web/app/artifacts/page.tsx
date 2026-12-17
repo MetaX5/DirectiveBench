@@ -1,4 +1,4 @@
-import { ARTIFACT_TYPES } from '@directivebench/core';
+import { ARTIFACT_FORMATS, ARTIFACT_TYPES } from '@directivebench/core';
 import {
   hasArtifacts,
   listActiveCategoryNames,
@@ -8,7 +8,9 @@ import {
   listRepositories,
   withReadTransaction,
   type ArtifactListItem,
+  type ArtifactListSort,
 } from '@directivebench/database';
+import { ArrowDownIcon, ArrowUpIcon } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
@@ -31,8 +33,23 @@ import {
   TR,
   Table,
 } from '@/components/ui/primitives';
+import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Pagination } from '@/components/ui/pagination';
+import {
+  FILTER_CHIPS_ID,
+  FILTER_FORM_ID,
+  LIFECYCLE_OPTIONS,
+  filterChips,
+  STATUS_OPTIONS,
+  listViewFields,
+  missingMatchesHint,
+  pageNotice,
+  paginationModel,
+  parseArtifactListView,
+  sortHeader,
+} from '@/lib/artifact-list-view';
 import {
   MAX_SEARCH_LENGTH,
   dropUnknownFilters,
@@ -48,6 +65,9 @@ import { isMockAgent } from '@/lib/mock-agent';
 import { artifactLinkName, latestRunStatusName } from '@/lib/row-names';
 import { formatDate, formatDelta, formatScore } from '@/lib/utils';
 import { BulkCategoryForm } from './bulk-category-form';
+import { FocusFragment } from './focus-fragment';
+
+const FOCUS_TARGETS = [FILTER_CHIPS_ID, FILTER_FORM_ID];
 
 export const metadata: Metadata = { title: 'Artifacts' };
 
@@ -64,7 +84,10 @@ export default async function ArtifactsPage({
         <NotInitialized />
       </>
     );
-  const { value: requested, invalid } = parseArtifactListParams(await searchParams);
+  const params = await searchParams;
+  const { value: requested, invalid: invalidFilters } = parseArtifactListParams(params);
+  const { value: view, invalid: invalidView } = parseArtifactListView(params);
+  const invalid = [...invalidFilters, ...invalidView];
   // Listed before the artifacts: a well-formed repository id or category slug that names nothing
   // is dropped and named in the notice, like an invalid value (issue 216, E2 and E5).
   const registered = await listRepositories(handle.db);
@@ -73,27 +96,49 @@ export default async function ArtifactsPage({
     repositoryIds: registered.map((r) => r.id),
     categorySlugs: allCategories.map((c) => c.slug),
   });
-  const ignored = [...invalid, ...unknown];
+  // The bulk row is refused for an ignored filter value only; the order and page never reach it.
+  const ignoredFilters = [...invalidFilters, ...unknown];
   const filtered = Object.keys(filter).length > 0;
-  // The page and the bulk row's ids come from one snapshot (SPEC-124 §19, SPEC-129).
-  const { list, listedIds } = await withReadTransaction(handle, async (db) => ({
-    list: await listArtifacts(db, filter),
-    listedIds: await listArtifactIds(db, filter),
-  }));
+  // The page, the bulk row's ids and the empty-state counts come from one snapshot (SPEC-124 §19,
+  // SPEC-129), without blocking the runner's writes.
+  const { list, listedIds, missingCount, anyArtifact } = await withReadTransaction(
+    handle,
+    async (db) => {
+      const page = await listArtifacts(db, filter, view);
+      const empty = page.total === 0;
+      return {
+        list: page,
+        listedIds: await listArtifactIds(db, filter),
+        // Only an empty list under the default lifecycle points at missing matches.
+        missingCount:
+          empty && filter.lifecycle === undefined
+            ? (await listArtifactIds(db, { ...filter, lifecycle: 'missing' })).length
+            : 0,
+        anyArtifact: !empty || (await hasArtifacts(db)),
+      };
+    },
+  );
   const artifacts = list.items;
-  const registryEmpty = artifacts.length === 0 && (!filtered || !(await hasArtifacts(handle.db)));
+  const registryEmpty = !anyArtifact;
+  const hint = missingMatchesHint(filter, view, missingCount);
   const repositories = repositoryOptions(registered);
   // Active categories, plus the filtered one when it is archived (FR-124-15).
   const categories = categoryFilterOptions(allCategories, filter.category);
-  const notice = filterNotice(invalid, unknown);
-  // The bulk row's count and fingerprint cover every match on every page, read in the same
-  // snapshot as the table (SPEC-124 FR-124-13, §19).
+  const notice = [filterNotice(invalid, unknown), pageNotice(list)].filter(Boolean).join(' ');
+  // The bulk row's count and fingerprint cover every match on every page (SPEC-124 FR-124-13,
+  // §19).
   const bulk = bulkCategoryModel({
     listedIds,
     filter,
-    invalid: ignored,
+    invalid: ignoredFilters,
     active: await listActiveCategoryNames(handle.db),
+    pageCount: list.pageCount,
   });
+  const pagination = paginationModel(list, filter, view);
+  const chips = filterChips(filter, view, { repositories, categories });
+  const header = (column: ArtifactListSort, className?: string) => (
+    <SortableHeader model={sortHeader(column, filter, view)} className={className} />
+  );
 
   // The table has eleven columns; the wide layout fits them at 1920px with the sidebar (issue 122).
   return (
@@ -104,7 +149,15 @@ export default async function ArtifactsPage({
       />
       <Card>
         <CardContent>
-          <form className="mb-4 flex flex-wrap items-end gap-inline" role="search">
+          <form
+            id={FILTER_FORM_ID}
+            tabIndex={-1}
+            className="mb-4 flex flex-wrap items-end gap-inline outline-none"
+            role="search"
+          >
+            {listViewFields(view).map((field) => (
+              <input key={field.name} type="hidden" name={field.name} value={field.value} />
+            ))}
             <label className="flex flex-col gap-1 text-ui text-muted-foreground">
               Search
               <Input
@@ -148,15 +201,82 @@ export default async function ArtifactsPage({
                 ))}
               </NativeSelect>
             </label>
+            <label className="flex flex-col gap-1 text-ui text-muted-foreground">
+              Format
+              <NativeSelect name="format" defaultValue={filter.format ?? ''}>
+                <NativeSelectOption value="">All</NativeSelectOption>
+                {ARTIFACT_FORMATS.map((f) => (
+                  <NativeSelectOption key={f} value={f}>
+                    {f}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+            <label className="flex flex-col gap-1 text-ui text-muted-foreground">
+              Tag
+              <Input name="tag" defaultValue={filter.tag ?? ''} className="w-32" />
+            </label>
+            <label className="flex flex-col gap-1 text-ui text-muted-foreground">
+              Evaluation status
+              <NativeSelect name="status" defaultValue={filter.status ?? ''}>
+                <NativeSelectOption value="">All</NativeSelectOption>
+                {STATUS_OPTIONS.map((o) => (
+                  <NativeSelectOption key={o.value} value={o.value}>
+                    {o.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+            <label className="flex flex-col gap-1 text-ui text-muted-foreground">
+              Show
+              <NativeSelect name="lifecycle" defaultValue={filter.lifecycle ?? ''}>
+                {LIFECYCLE_OPTIONS.map((o) => (
+                  <NativeSelectOption key={o.value} value={o.value}>
+                    {o.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
             <Button type="submit" variant="outline">
               Filter
             </Button>
-            {filtered || ignored.length ? (
+            {filtered || invalid.length || unknown.length ? (
               <Link href="/artifacts" className="h-8 px-2 text-body leading-8 underline">
                 Clear filters
               </Link>
             ) : null}
           </form>
+          <FocusFragment
+            targets={FOCUS_TARGETS}
+            state={chips.map((chip) => chip.removeHref).join(' ')}
+          />
+          {chips.length > 0 ? (
+            // Focus lands here after a chip's Remove link (its URL ends in #filters).
+            <ul
+              id={FILTER_CHIPS_ID}
+              tabIndex={-1}
+              aria-label="Applied filters"
+              className="mb-4 flex flex-wrap gap-inline outline-none"
+            >
+              {chips.map((chip) => (
+                <li
+                  key={chip.name}
+                  className="flex max-w-full min-w-0 items-center gap-inline-tight"
+                >
+                  <Badge variant="secondary" className="min-w-0 shrink break-all">
+                    {chip.label}
+                  </Badge>
+                  <Link
+                    href={chip.removeHref}
+                    aria-label={chip.removeLabel}
+                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                  >
+                    Remove
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {notice ? (
             <p
               role="status"
@@ -172,7 +292,15 @@ export default async function ArtifactsPage({
             <EmptyState
               title={registryEmpty ? 'No artifacts yet' : 'No artifacts match the filters'}
             >
-              {registryEmpty ? (
+              {hint ? (
+                <span data-testid="missing-hint">
+                  {hint.text}{' '}
+                  <Link href={hint.href} className="underline">
+                    {hint.linkText}
+                  </Link>
+                  .
+                </span>
+              ) : registryEmpty ? (
                 <>
                   Register and scan a repository on the{' '}
                   <Link href="/repositories" className="underline">
@@ -187,16 +315,16 @@ export default async function ArtifactsPage({
             <Table>
               <THead>
                 <TR>
-                  <TH>Name</TH>
-                  <TH>Type</TH>
+                  {header('name')}
+                  {header('type')}
                   <TH>Description</TH>
                   <TH>Categories</TH>
                   <TH>Repository</TH>
                   <TH className="text-right">Occurrences</TH>
                   <TH>Compatibility</TH>
-                  <TH className="text-right">Latest score</TH>
-                  <TH className="text-right">vs. baseline</TH>
-                  <TH>Last evaluation</TH>
+                  {header('score', 'text-right')}
+                  {header('delta', 'text-right')}
+                  {header('evaluated')}
                   <TH>Status</TH>
                 </TR>
               </THead>
@@ -313,9 +441,36 @@ export default async function ArtifactsPage({
               </TBody>
             </Table>
           )}
+          {pagination ? <Pagination {...pagination} className="mt-4" /> : null}
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/**
+ * A sortable column header (SPEC-129): a link that sorts by the column, `aria-sort` and an arrow
+ * on the active one. The link's name carries the order ("Name, sorted ascending").
+ */
+function SortableHeader({
+  model,
+  className,
+}: {
+  model: ReturnType<typeof sortHeader>;
+  className?: string;
+}) {
+  const Arrow = model.direction === 'desc' ? ArrowDownIcon : ArrowUpIcon;
+  return (
+    <TH className={className} aria-sort={model.ariaSort}>
+      <Link
+        href={model.href}
+        aria-label={model.accessibleName}
+        className="inline-flex items-center gap-1 hover:underline"
+      >
+        {model.label}
+        {model.direction ? <Arrow aria-hidden className="size-3.5" /> : null}
+      </Link>
+    </TH>
   );
 }
 
