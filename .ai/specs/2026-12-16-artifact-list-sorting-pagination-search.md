@@ -431,4 +431,16 @@ share one PR; Phase 3 gets its own.
     `apps/web/e2e/artifact-list.spec.ts` (full e2e 229 passed), Storybook (366 passed), a browser
     QA agent (seven findings, all fixed with tests) and Codex review (approve).
   - Not verified: a screen reader, Firefox and Safari.
-- **Phase 3 (search) not implemented.** It ships on its own PR; issue #53 stays open until then.
+- **Phase 3 implemented (verified on 2026-12-17, PR #328):**
+  - Database: migration 0012 (an FTS5 `trigram` table over name, slug, description, tags and the
+    chosen version's files, kept by triggers that fire only on a real change, with a backfill),
+    `artifacts_source_version_idx`, and `q` matched through the index for 3+ characters and over
+    name, slug, description and tags in JavaScript for shorter queries, in the list and the bulk
+    ids alike. ADR-0016 (accepted). Verified by `fts5-trigram.test.ts` (also on the Node 22.16.0,
+    macOS and Windows CI jobs), `artifact-search.test.ts` and the migration test in
+    `client.test.ts`, at 100 % coverage; at 10,000 artifacts a search takes 57 to 113 ms (budget
+    300 ms), and a first scan 7.5 s against 4.0 s without the index (accepted).
+  - Web: the `q` control-character refusal, the search hint and placeholder. Verified by
+    `apps/web/test/artifacts.test.ts` and the Playwright search test (full e2e 230 passed), a
+    browser QA pass and Codex review (approve after one fixed finding).
+  - Not verified: a screen reader, Firefox and Safari.
