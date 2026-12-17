@@ -295,4 +295,8 @@ export function summarize(runs: readonly RunOutcome[], options: SummarizeOptions
 }
 
 // Display statuses live in core (SPEC-129) so the database package can derive them too.
-export { DISPLAY_STATUSES, displayStatus, type DisplayStatus } from '@directivebench/core';
+export {
+  DISPLAY_STATUSES,
+  displayStatus,
+  type DisplayStatus,
+} from '@directivebench/core/display-status';

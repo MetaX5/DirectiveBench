@@ -1537,7 +1537,7 @@ describe('possible duplicates (SPEC-126 FR-126-11 to FR-126-13, AC-2)', () => {
     const a = await local(handle, 'a');
     await scan(handle, a, [skill('skills/review', skillMd('review'))]);
     const prepare = vi.spyOn(handle.sqlite, 'prepare');
-    (await listArtifacts(handle.db, { lifecycle: 'all' })).items;
+    await listArtifacts(handle.db, { lifecycle: 'all' });
     const statements = prepare.mock.calls.map(([query]) => query);
     prepare.mockRestore();
     // The shared-name flags group names in a subquery (issues 227 and 236: the categories'
