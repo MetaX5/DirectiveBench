@@ -92,7 +92,7 @@ describe('vertical slice: import → enqueue → run → persist', () => {
       }
     }
 
-    const listed = await listArtifacts(handle.db);
+    const listed = (await listArtifacts(handle.db)).items;
     expect(listed[0]?.latestEvaluation).toMatchObject({
       verdict: 'improved',
       delta: 0.5,

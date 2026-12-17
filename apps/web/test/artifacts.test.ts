@@ -39,6 +39,10 @@ describe('artifactListFields and parseArtifactListForm (SPEC-124 bulk form)', ()
     type: 'rule',
     category: 'client-a',
     repository: 'repo_abc',
+    format: 'cursor-rule',
+    tag: 'review',
+    status: 'regression',
+    lifecycle: 'missing',
   } as const;
 
   function formOf(fields: { name: string; value: string }[]): FormData {
@@ -51,7 +55,7 @@ describe('artifactListFields and parseArtifactListForm (SPEC-124 bulk form)', ()
     // A filter added to the list later is posted too (§11.4 implementer notes).
     expect(Object.keys(full).sort()).toEqual([...ARTIFACT_LIST_PARAMS].sort());
     expect(artifactListFields(full).map((f) => f.name)).toEqual(ARTIFACT_LIST_PARAMS);
-    expect(artifactListFields({}).map((f) => f.value)).toEqual(['', '', '', '']);
+    expect(artifactListFields({}).map((f) => f.value)).toEqual(Array(8).fill(''));
     for (const filter of [full, {}, { type: 'skill' as const }]) {
       expect(parseArtifactListForm(formOf(artifactListFields(filter)))).toEqual({
         value: filter,
@@ -92,6 +96,33 @@ describe('parseArtifactListParams', () => {
       value: {},
       invalid: [],
     });
+  });
+
+  it('reads format, tag, status and lifecycle (SPEC-129)', () => {
+    expect(
+      parseArtifactListParams({
+        format: 'claude-md',
+        tag: '  Review ',
+        status: 'not-tested',
+        lifecycle: 'all',
+      }),
+    ).toEqual({
+      value: { format: 'claude-md', tag: 'review', status: 'not-tested', lifecycle: 'all' },
+      invalid: [],
+    });
+    // `active` is the default lifecycle: it is no filter at all.
+    expect(parseArtifactListParams({ lifecycle: 'active' })).toEqual({ value: {}, invalid: [] });
+    expect(
+      parseArtifactListParams({
+        format: 'markdown',
+        tag: 'a,b',
+        status: 'regressed',
+        lifecycle: 'removed',
+      }).invalid,
+    ).toEqual(['format', 'tag', 'status', 'lifecycle']);
+    for (const tag of ['   ', 'a\nb', 'x'.repeat(65)]) {
+      expect(parseArtifactListParams({ tag }).invalid, tag).toEqual(['tag']);
+    }
   });
 
   it('drops invalid and repeated values and names them', () => {

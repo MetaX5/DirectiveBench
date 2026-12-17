@@ -53,7 +53,7 @@ function Messages({
 }
 
 export function BulkCategoryForm({ model }: { model: BulkCategoryModel }) {
-  const { state: rowState, categories, label, phrase, tooManyText, fields, noFilter } = model;
+  const { state: rowState, categories, label, phrase, tooManyText, fields, notes } = model;
   const [state, dispatch, pending] = useActionState(setCategoryForListedArtifactsAction, idle);
   const [panel, setPanel] = useState<Panel | null>(null);
   const open = panel !== null && panel.at === state ? panel : null;
@@ -202,9 +202,9 @@ export function BulkCategoryForm({ model }: { model: BulkCategoryModel }) {
               This changes every artifact that matches the current filters, not only the rows on
               screen.
             </li>
-            {noFilter ? (
-              <li>No filter is set, so this is every artifact in the registry.</li>
-            ) : null}
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
           </ul>
           <form
             action={dispatch}

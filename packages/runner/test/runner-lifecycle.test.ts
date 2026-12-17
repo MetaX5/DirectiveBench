@@ -230,7 +230,7 @@ async function jobStatus(jobId: string) {
 describe('imports', () => {
   it('imports an artifact without categories and a suite without description or approval', async () => {
     const { payload } = await importMini();
-    const [artifact] = await listArtifacts(handle.db);
+    const [artifact] = (await listArtifacts(handle.db)).items;
     expect(artifact?.categories).toEqual([]);
 
     const suite = await getSuiteVersion(handle.db, payload.suiteVersionId);

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Pagination } from '@/components/ui/pagination';
 import { Pre } from '@/components/ui/primitives';
 import {
   Table,
@@ -105,6 +106,22 @@ const entries: Entry[] = [
           </TableRow>
         </TableBody>
       </Table>
+    ),
+  },
+  {
+    name: 'Pagination',
+    group: 'Primitive',
+    docs: 'primitives-pagination--docs',
+    description: 'Previous and next links under a paged list.',
+    preview: (
+      <Pagination
+        summary="1-50 of 120"
+        position="Page 1 of 3"
+        // No links: the catalogue's only links are its documentation links.
+        previousHref={null}
+        nextHref={null}
+        className="w-56"
+      />
     ),
   },
   {

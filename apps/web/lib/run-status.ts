@@ -1,15 +1,8 @@
-import { displayStatus, type DisplayStatus } from '@directivebench/benchmark-engine/scoring';
+// The browser-safe subpath: the core index pulls in Node built-ins (`node:buffer`), which client
+// components and Storybook cannot load.
+import type { DisplayStatus } from '@directivebench/core/display-status';
 
-/** Derives the display status from a stored run (verdict + summary.candidateOutcome). */
-export function runDisplayStatus(
-  run: { verdict: string | null; status: string; summary: unknown } | null,
-): DisplayStatus {
-  if (!run) return 'not-tested';
-  if (run.status === 'error') return 'error';
-  if (run.status !== 'completed') return 'not-tested';
-  const outcome = (run.summary as { candidateOutcome?: string } | null)?.candidateOutcome;
-  return displayStatus(run.verdict, outcome);
-}
+export { runDisplayStatus } from '@directivebench/core/display-status';
 
 /** The text of a display status, as its StatusBadge shows it (and accessible names repeat it). */
 export const DISPLAY_STATUS_LABELS: Record<DisplayStatus, string> = {

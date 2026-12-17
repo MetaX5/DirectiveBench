@@ -3,7 +3,6 @@ import {
   SCORE_EPSILON,
   aggregate,
   confidenceFor,
-  displayStatus,
   scoreRun,
   summarize,
   type RunOutcome,
@@ -145,23 +144,12 @@ describe('summarize verdicts', () => {
   });
 });
 
-describe('confidence and display status', () => {
+describe('confidence', () => {
   it('derives confidence from repetitions and stability', () => {
     expect(confidenceFor(1, false).level).toBe('low');
     expect(confidenceFor(3, false).level).toBe('medium');
     expect(confidenceFor(10, false).level).toBe('high');
     expect(confidenceFor(10, true).level).toBe('medium');
-  });
-
-  it('maps verdicts to display statuses', () => {
-    expect(displayStatus(null, null)).toBe('not-tested');
-    expect(displayStatus(undefined, undefined)).toBe('not-tested');
-    expect(displayStatus('error', null)).toBe('error');
-    expect(displayStatus('not-comparable', 'passed')).toBe('not-comparable');
-    expect(displayStatus('regressed', 'passed')).toBe('regression');
-    expect(displayStatus('improved', 'passed')).toBe('passed');
-    expect(displayStatus('unchanged', 'failed')).toBe('failed');
-    expect(displayStatus('unstable', 'passed')).toBe('unstable');
   });
 });
 
