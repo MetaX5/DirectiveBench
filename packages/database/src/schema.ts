@@ -114,6 +114,8 @@ export const artifacts = sqliteTable(
     index('artifacts_type_name_idx').on(t.type, t.name),
     // The possible-duplicate groups and lookup (SPEC-126 NFR-126-02, FR-126-11, issue 246).
     index('artifacts_format_name_idx').on(t.format, t.name),
+    // The search index triggers find the artifacts of a written version (SPEC-129 Q2).
+    index('artifacts_source_version_idx').on(t.sourceVersionId),
   ],
 );
 

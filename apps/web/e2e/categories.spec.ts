@@ -1171,7 +1171,8 @@ test.describe.serial('bulk category changes on the filtered Artifacts list', () 
       db.exec('commit');
     });
     try {
-      await page.goto(`/artifacts?q=${prefix}`);
+      // The seeded rows have no occurrence: they are missing, listed under Show: All (SPEC-129).
+      await page.goto(`/artifacts?q=${prefix}&lifecycle=all`);
       const area = bulkArea(page);
       await expect(area.getByText('Category for the 1,240 listed artifacts')).toBeVisible();
       await bulkSelect(page).selectOption({ label: 'Bulk Thousands E2E' });
@@ -1183,10 +1184,17 @@ test.describe.serial('bulk category changes on the filtered Artifacts list', () 
       );
       expect(await assignmentsOf(slug)).toBe(1_240);
 
+      await page.goto('/artifacts?lifecycle=all');
+      await area.getByRole('button', { name: 'Remove from all listed' }).click();
+      await expect(area.getByRole('alert')).toContainText(
+        'No other filter is set, so this is every artifact in the registry.',
+      );
+      await area.getByRole('button', { name: 'Cancel' }).click();
+      // The default list shows active artifacts only (SPEC-129 Q4), and says so.
       await page.goto('/artifacts');
       await area.getByRole('button', { name: 'Remove from all listed' }).click();
       await expect(area.getByRole('alert')).toContainText(
-        'No filter is set, so this is every artifact in the registry.',
+        'No filter is set, so this is every active artifact.',
       );
       await area.getByRole('button', { name: 'Cancel' }).click();
       expect(await assignmentsOf(slug)).toBe(1_240);

@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./display-status": "./src/display-status.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

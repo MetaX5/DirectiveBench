@@ -213,10 +213,10 @@ describe('assigned categories on the artifact list and page', () => {
       { id: ids.get('Alpha'), slug: 'alpha', name: 'Alpha', archived: true, chipShared: false },
       { id: ids.get('Gamma'), slug: 'gamma', name: 'Gamma', archived: true, chipShared: false },
     ];
-    expect((await listArtifacts(handle.db))[0]?.categories).toEqual(expected);
+    expect((await listArtifacts(handle.db)).items[0]?.categories).toEqual(expected);
     expect((await getArtifactDetail(handle.db, artifactId))?.categories).toEqual(expected);
     // Filtering by an archived slug still works (FR-106-08).
-    expect((await listArtifacts(handle.db, { category: 'alpha' })).map((a) => a.id)).toEqual([
+    expect((await listArtifacts(handle.db, { category: 'alpha' })).items.map((a) => a.id)).toEqual([
       artifactId,
     ]);
   });
