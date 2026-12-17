@@ -14,32 +14,33 @@ surfaces with one lime accent, Figtree, 32px controls with 12px text, light and 
 
 ## Components
 
-| Component | Import | When | When not |
-|---|---|---|---|
-| Button | `@/components/ui/button` | An action on this page; one `default` per section | Navigation (use a link) |
-| Badge | `@/components/ui/badge` | A status or property in one to three words | Anything clickable or a sentence |
-| Card | `@/components/ui/card` | One page section; `CardTitle` is the h2 | Inside another card |
-| Input | `@/components/ui/input` | Single-line text, inside a visible `<label>` | Choosing from a list |
-| Textarea | `@/components/ui/textarea` | Text over several lines, inside a visible `<label>` | A single-line value |
-| NativeSelect | `@/components/ui/native-select` | One value from a short list, "All" first in filters | Search in many options |
-| Table | `@/components/ui/table` | Rows with the same columns; give it an `aria-label` | Facts of one item (`dl`) |
-| Pre | `@/components/ui/primitives` | JSON, code, raw output | A path in a sentence (`font-mono`) |
-| PageHeader | `@/components/common` | The h1 of every page, once; `subtitle` for an identifier such as a suite ID | Section titles |
-| EmptyState | `@/components/common` | Nothing to show; "nothing yet" and "no results" differ | Errors |
-| NotInitialized | `@/components/common` | No local database | An empty list |
-| PlannedSection | `@/components/common` | A whole page that is not built | One planned part of a page (muted Badge) |
-| StatusBadge | `@/components/common` | A run's outcome, from `runDisplayStatus` | A job's state |
-| JobStatusBadge | `@/components/common` | A job's queue state | A run's outcome |
-| MockBadge | `@/components/common` | Every mock-agent result, always | Real agents |
-| NotSandboxedBadge | `@/components/common` | A `local-process` suite | Sandboxed runs |
-| Markdown | `@/components/artifacts/markdown` | Rendering artifact Markdown safely | App-authored text |
-| FileView (proposed) | `@/components/output-files/file-view` | One file an agent run wrote, line-numbered; optional `highlight` from the server | JSON or command output (`Pre`) |
-| SideBySideDiff (proposed) | `@/components/output-files/side-by-side-diff` | One path of two agent runs; `variant="neutral"` in blind review; optional `highlight` per side | One file (`FileView`) |
-| FileStatusBadges (proposed) | `@/components/output-files/file-status-badges` | An output file's change and kept state | A run's outcome (`StatusBadge`) |
+| Component                   | Import                                         | When                                                                                           | When not                                 |
+| --------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Button                      | `@/components/ui/button`                       | An action on this page; one `default` per section                                              | Navigation (use a link)                  |
+| Badge                       | `@/components/ui/badge`                        | A status or property in one to three words                                                     | Anything clickable or a sentence         |
+| Card                        | `@/components/ui/card`                         | One page section; `CardTitle` is the h2                                                        | Inside another card                      |
+| Input                       | `@/components/ui/input`                        | Single-line text, inside a visible `<label>`                                                   | Choosing from a list                     |
+| Textarea                    | `@/components/ui/textarea`                     | Text over several lines, inside a visible `<label>`                                            | A single-line value                      |
+| NativeSelect                | `@/components/ui/native-select`                | One value from a short list, "All" first in filters                                            | Search in many options                   |
+| Table                       | `@/components/ui/table`                        | Rows with the same columns; give it an `aria-label`                                            | Facts of one item (`dl`)                 |
+| Pagination                  | `@/components/ui/pagination`                   | Previous and next links under a paged list; absent, not disabled, at the ends                  | A list that fits on one page             |
+| Pre                         | `@/components/ui/primitives`                   | JSON, code, raw output                                                                         | A path in a sentence (`font-mono`)       |
+| PageHeader                  | `@/components/common`                          | The h1 of every page, once; `subtitle` for an identifier such as a suite ID                    | Section titles                           |
+| EmptyState                  | `@/components/common`                          | Nothing to show; "nothing yet" and "no results" differ                                         | Errors                                   |
+| NotInitialized              | `@/components/common`                          | No local database                                                                              | An empty list                            |
+| PlannedSection              | `@/components/common`                          | A whole page that is not built                                                                 | One planned part of a page (muted Badge) |
+| StatusBadge                 | `@/components/common`                          | A run's outcome, from `runDisplayStatus`                                                       | A job's state                            |
+| JobStatusBadge              | `@/components/common`                          | A job's queue state                                                                            | A run's outcome                          |
+| MockBadge                   | `@/components/common`                          | Every mock-agent result, always                                                                | Real agents                              |
+| NotSandboxedBadge           | `@/components/common`                          | A `local-process` suite                                                                        | Sandboxed runs                           |
+| Markdown                    | `@/components/artifacts/markdown`              | Rendering artifact Markdown safely                                                             | App-authored text                        |
+| FileView (proposed)         | `@/components/output-files/file-view`          | One file an agent run wrote, line-numbered; optional `highlight` from the server               | JSON or command output (`Pre`)           |
+| SideBySideDiff (proposed)   | `@/components/output-files/side-by-side-diff`  | One path of two agent runs; `variant="neutral"` in blind review; optional `highlight` per side | One file (`FileView`)                    |
+| FileStatusBadges (proposed) | `@/components/output-files/file-status-badges` | An output file's change and kept state                                                         | A run's outcome (`StatusBadge`)          |
 
 Raw `<button>`, `<input>` (except hidden), `<select>`, `<textarea>` and `<table>` in `app/`
 or `components/` fail ESLint. Missing primitives (Dialog, Checkbox, Combobox, Toast,
-Tabs, Pagination, Tooltip, DescriptionList) are listed in Storybook under "What is missing":
+Tabs, Tooltip, DescriptionList) are listed in Storybook under "What is missing":
 do not improvise one; ask.
 
 ## Semantic tokens
@@ -66,19 +67,19 @@ do not improvise one; ask.
 
 ## If… use…
 
-| If you need | Use |
-|---|---|
-| To do something here | `Button` |
-| To go elsewhere | A link; `<Button asChild><Link>` only for a page's next step |
-| An irreversible or warning-overriding action | `Button` `destructive`, inline confirmation (Risky-action pattern) |
-| A run outcome | `StatusBadge`, plus `MockBadge` for mock runs |
-| Progress or a result message | A `role="status"` line in words; no spinner, no toast |
-| A field error | Under the field: `aria-invalid`, `aria-describedby`, `role="alert"` |
-| A list the user edits (tags, assigned suites) | Item + `outline` `sm` "Remove" named for it, add field under the list, one status line, focus back to the field (Form, "Lists edited in place") |
-| A reversible removal that keeps history | No confirmation; say what was kept. Exception (SPEC-124 UD-5): archiving a category and bulk category changes confirm with the count (Risky-action pattern) |
-| Loading | Disable the control and say what is happening |
-| Numbers | `formatScore` ("83.3%"), `formatDelta` ("+50 pts"), `formatDuration`, `formatDate` from `lib/utils.ts` |
-| Code with syntax colours | `highlightLines(text, languageForPath(path))` in a Server Component, passed as `highlight` to `FileView` or a `SideBySideDiff` side |
+| If you need                                   | Use                                                                                                                                                         |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| To do something here                          | `Button`                                                                                                                                                    |
+| To go elsewhere                               | A link; `<Button asChild><Link>` only for a page's next step                                                                                                |
+| An irreversible or warning-overriding action  | `Button` `destructive`, inline confirmation (Risky-action pattern)                                                                                          |
+| A run outcome                                 | `StatusBadge`, plus `MockBadge` for mock runs                                                                                                               |
+| Progress or a result message                  | A `role="status"` line in words; no spinner, no toast                                                                                                       |
+| A field error                                 | Under the field: `aria-invalid`, `aria-describedby`, `role="alert"`                                                                                         |
+| A list the user edits (tags, assigned suites) | Item + `outline` `sm` "Remove" named for it, add field under the list, one status line, focus back to the field (Form, "Lists edited in place")             |
+| A reversible removal that keeps history       | No confirmation; say what was kept. Exception (SPEC-124 UD-5): archiving a category and bulk category changes confirm with the count (Risky-action pattern) |
+| Loading                                       | Disable the control and say what is happening                                                                                                               |
+| Numbers                                       | `formatScore` ("83.3%"), `formatDelta` ("+50 pts"), `formatDuration`, `formatDate` from `lib/utils.ts`                                                      |
+| Code with syntax colours                      | `highlightLines(text, languageForPath(path))` in a Server Component, passed as `highlight` to `FileView` or a `SideBySideDiff` side                         |
 
 ## What to avoid
 

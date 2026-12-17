@@ -1680,7 +1680,7 @@ describe('bulk category action (SPEC-124 Phase 4, FR-124-13)', () => {
     filter: { q?: string; type?: 'skill' | 'rule' } = {},
     overrides: Record<string, string> = {},
   ): Promise<FormData> {
-    const ids = (await listArtifacts(handle.db, filter)).map((a) => a.id);
+    const ids = (await listArtifacts(handle.db, filter)).items.map((a) => a.id);
     return form({
       categoryId,
       mode,

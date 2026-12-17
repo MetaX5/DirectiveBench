@@ -23,6 +23,8 @@ const CATEGORIES = ['code-quality', 'security', 'backend', 'documentation'];
  * without and with the "Possible duplicate" Badge. Their names clash, so both rows also show
  * their long slug after the version (issue 236, L2) in both measurements.
  */
+// The pair has no occurrence, so it is missing and listed only under Show: All (SPEC-129 Q4).
+const ALL_ARTIFACTS = '/artifacts?lifecycle=all';
 const PAIR_NAME = 'enforce_strict_input_validation_for_every_public_endpoint_handler';
 const PAIR = ['art_e2e126pair1', 'art_e2e126pair2'] as const;
 
@@ -141,13 +143,13 @@ for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.emulateMedia({ colorScheme: theme });
     // The same rows without the "Possible duplicate" Badges first (SPEC-126 §11.4 G17).
-    await page.goto('/artifacts');
+    await page.goto(ALL_ARTIFACTS);
     await expect(page.getByRole('link', { name: PAIR_NAME })).toHaveCount(2);
     await expect(page.getByTestId('possible-duplicate')).toHaveCount(0);
     const nameWidthWithout = await nameColumnWidth(page);
     await setPairDuplicated(true);
     try {
-      await page.goto('/artifacts');
+      await page.goto(ALL_ARTIFACTS);
       await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
       await expect(page.getByRole('navigation').first()).toBeVisible();
       const badges = page.getByTestId('possible-duplicate');
@@ -207,7 +209,7 @@ test('other pages keep the 72rem content width at 1920px', async ({ page }) => {
     const width = await page.locator('main').evaluate((main) => main.getBoundingClientRect().width);
     expect(width, path).toBe(72 * 16);
   }
-  await page.goto('/artifacts');
+  await page.goto(ALL_ARTIFACTS);
   const wide = await page.locator('main').evaluate((main) => main.getBoundingClientRect().width);
   expect(wide).toBe(96 * 16);
 });

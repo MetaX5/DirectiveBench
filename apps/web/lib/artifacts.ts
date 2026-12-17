@@ -1,10 +1,17 @@
-import { ARTIFACT_TYPES, CATEGORY_SLUG_MAX_LENGTH, type ArtifactType } from '@directivebench/core';
+import {
+  ARTIFACT_FORMATS,
+  ARTIFACT_TYPES,
+  CATEGORY_SLUG_MAX_LENGTH,
+  DISPLAY_STATUSES,
+  type ArtifactType,
+} from '@directivebench/core';
 import type {
   ArtifactListFilter,
   PossibleDuplicate,
   StoredArtifactFile,
 } from '@directivebench/database';
 import { z } from 'zod';
+import { tagSchema } from './artifact-metadata';
 import { repositorySubject, type RepositoryProvider } from './repositories';
 import { formatDate } from './utils';
 
@@ -28,10 +35,22 @@ export const categorySlugSchema = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
 const listParamSchemas = {
-  q: z.string().max(MAX_SEARCH_LENGTH),
+  // A control character is never part of a search; the database refuses one (SPEC-129).
+  q: z
+    .string()
+    .max(MAX_SEARCH_LENGTH)
+    .refine((value) => !/\p{Cc}/u.test(value)),
   type: z.enum(ARTIFACT_TYPES),
   category: categorySlugSchema,
   repository: z.string().regex(/^repo_[A-Za-z0-9_-]{1,64}$/),
+  format: z.enum(ARTIFACT_FORMATS),
+  // Read as a tag is stored (trimmed, lower-cased), so a typed "Review" finds "review".
+  tag: tagSchema,
+  status: z.enum(DISPLAY_STATUSES),
+  // `active` is the default (SPEC-129 Q4): it is dropped, so it never counts as a filter.
+  lifecycle: z
+    .enum(['active', 'missing', 'all'])
+    .transform((value) => (value === 'active' ? undefined : value)),
 } as const;
 
 type ListParam = keyof typeof listParamSchemas;
@@ -52,7 +71,7 @@ function single(params: SearchParams, name: string): string | undefined | null {
   return raw === undefined || raw === '' ? undefined : raw;
 }
 
-function parseField<S extends z.ZodType>(
+export function parseField<S extends z.ZodType>(
   params: SearchParams,
   name: string,
   schema: S,

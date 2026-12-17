@@ -3,6 +3,7 @@ export * from './artifacts';
 export * from './categories';
 export * from './config';
 export * from './discovery';
+export * from './display-status';
 export * from './frontmatter';
 export * from './hash';
 export * from './branch-name';

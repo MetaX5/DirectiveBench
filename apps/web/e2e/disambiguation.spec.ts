@@ -360,7 +360,8 @@ test.describe('same-named artifacts (issue 236, L2 to L7)', () => {
   test('Artifacts shows the slug of each same-named artifact and names its link (L2, L7)', async ({
     page,
   }) => {
-    await page.goto('/artifacts');
+    // The twin has no occurrence: it is missing, listed under Show: All (SPEC-129 Q4).
+    await page.goto('/artifacts?lifecycle=all');
     for (const slug of [DEMO_ARTIFACT, TWIN_ARTIFACT_SLUG]) {
       const link = page.getByRole('link', { name: `${DEMO_ARTIFACT}, slug ${slug}`, exact: true });
       await expect(link).toHaveCount(1);
