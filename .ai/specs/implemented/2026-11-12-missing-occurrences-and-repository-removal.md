@@ -741,6 +741,9 @@ confirm or change before approving the spec.
 
 ## 20. Implementation status
 
+- **Superseded in part (2026-12-17):** SPEC-129 Q4 replaces A9 and UD-1's "listed" default. The
+  Artifacts list now hides missing artifacts by default behind a Show (Active / Missing / All)
+  filter, and a missing row keeps its "Missing" Badge under Missing and All (PR #325).
 - **Phase 1 implemented (verified on 2026-11-12):**
   - Core: `DiscoveryResult.unobserved` in `discoverArtifacts` and `discoverArtifactsInTree`
     (error paths, unreadable and changed directories including those folded into a skill's
