@@ -60,4 +60,8 @@ Windows runner and sometimes stall past vitest's 5 s test and 10 s hook defaults
 then `runner` once #318 gated it). Such a package spreads `diskTestTimeouts()` from
 `vitest.shared.ts` into its config: 30 s on Windows, the defaults on Linux and macOS, where a hang
 still fails fast. A timed-out test can also leave its temp directory locked (`EPERM` on `rm`).
+The timeouts do not cure every failure: on PR #332, 4 of 5 Windows runs still had single tests
+stall for 30 to 60 s while whole-package times matched green runs. That is a stall, not slowness;
+do not keep raising the limit. Windows Defender is not the cause: the runner image already has
+real-time protection off and `C:\` and `D:\` excluded.
 
