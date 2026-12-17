@@ -10,7 +10,8 @@
 -- feed. A stored file may hold U+0000, and FTS5 stops indexing a value there (SQLite's replace()
 -- on text stops at it too), so the NUL is replaced in the JSON text, where it is the escape
 -- `\u0000`, before json_extract decodes it: it is indexed as U+FFFD and the text after it stays
--- searchable. A query never holds a control character (the list refuses one), so it never matches
+-- searchable. An escaped backslash `\\` is set aside first as char(1), which JSON text never holds
+-- raw, so a file holding the six characters `\u0000` (JSON `\\u0000`) is indexed as written. A query never holds a control character (the list refuses one), so it never matches
 -- across two tags or two files.
 --
 -- Rollback (the index is derived, nothing is lost): in one transaction, drop the five triggers
@@ -32,7 +33,7 @@ CREATE TRIGGER `artifact_search_artifact_insert` AFTER INSERT ON `artifacts` BEG
     NEW.`rowid`, NEW.`name`, NEW.`slug`, NEW.`description`,
     (SELECT group_concat(`value`, char(10)) FROM json_each(NEW.`tags`)),
     (SELECT group_concat(json_extract(`f`.`value`, '$.content'), char(10))
-     FROM `artifact_versions` `v`, json_each(replace(`v`.`files`, '\u0000', '\ufffd')) `f`
+     FROM `artifact_versions` `v`, json_each(replace(replace(replace(`v`.`files`, '\\', char(1)), '\u0000', '\ufffd'), char(1), '\\')) `f`
      WHERE `v`.`id` = NEW.`source_version_id`)
   );
 END;--> statement-breakpoint
@@ -50,7 +51,7 @@ BEGIN
     NEW.`rowid`, NEW.`name`, NEW.`slug`, NEW.`description`,
     (SELECT group_concat(`value`, char(10)) FROM json_each(NEW.`tags`)),
     (SELECT group_concat(json_extract(`f`.`value`, '$.content'), char(10))
-     FROM `artifact_versions` `v`, json_each(replace(`v`.`files`, '\u0000', '\ufffd')) `f`
+     FROM `artifact_versions` `v`, json_each(replace(replace(replace(`v`.`files`, '\\', char(1)), '\u0000', '\ufffd'), char(1), '\\')) `f`
      WHERE `v`.`id` = NEW.`source_version_id`)
   );
 END;--> statement-breakpoint
@@ -64,7 +65,7 @@ CREATE TRIGGER `artifact_search_version_insert` AFTER INSERT ON `artifact_versio
   UPDATE `artifact_search`
   SET `content` = (
     SELECT group_concat(json_extract(`f`.`value`, '$.content'), char(10))
-    FROM json_each(replace(NEW.`files`, '\u0000', '\ufffd')) `f`
+    FROM json_each(replace(replace(replace(NEW.`files`, '\\', char(1)), '\u0000', '\ufffd'), char(1), '\\')) `f`
   )
   WHERE `rowid` IN (SELECT `rowid` FROM `artifacts` WHERE `source_version_id` = NEW.`id`);
 END;--> statement-breakpoint
@@ -74,7 +75,7 @@ BEGIN
   UPDATE `artifact_search`
   SET `content` = (
     SELECT group_concat(json_extract(`f`.`value`, '$.content'), char(10))
-    FROM json_each(replace(NEW.`files`, '\u0000', '\ufffd')) `f`
+    FROM json_each(replace(replace(replace(NEW.`files`, '\\', char(1)), '\u0000', '\ufffd'), char(1), '\\')) `f`
   )
   WHERE `rowid` IN (SELECT `rowid` FROM `artifacts` WHERE `source_version_id` = NEW.`id`);
 END;--> statement-breakpoint
@@ -84,6 +85,6 @@ SELECT
   `a`.`rowid`, `a`.`name`, `a`.`slug`, `a`.`description`,
   (SELECT group_concat(`value`, char(10)) FROM json_each(`a`.`tags`)),
   (SELECT group_concat(json_extract(`f`.`value`, '$.content'), char(10))
-   FROM `artifact_versions` `v`, json_each(replace(`v`.`files`, '\u0000', '\ufffd')) `f`
+   FROM `artifact_versions` `v`, json_each(replace(replace(replace(`v`.`files`, '\\', char(1)), '\u0000', '\ufffd'), char(1), '\\')) `f`
    WHERE `v`.`id` = `a`.`source_version_id`)
 FROM `artifacts` `a`;

@@ -22,7 +22,9 @@ behaviour: a case-insensitive substring, not word matching.
    tokenize='trigram')`, migration 0012) holds one row per artifact, `rowid` = the artifact's
    rowid. `tags` is the decoded tags joined by a line feed; `content` is the chosen version's
    (`source_version_id`) files joined by a line feed, with each JSON `\u0000` escape replaced by
-   the escape `�` before decoding (FTS5 stops indexing a value at U+0000).
+   the escape `\ufffd` before decoding (FTS5 stops indexing a value at U+0000). An escaped
+   backslash is set aside as `char(1)` first (JSON text never holds it raw), so the six characters
+   `\u0000` in a file are indexed as written.
 2. **Triggers** keep it in sync: after insert, after update of `name`, `slug`, `description`,
    `tags` or `source_version_id`, and after delete on `artifacts`; after insert and after update
    of `files` on `artifact_versions` (re-index the artifacts whose chosen version it is, through

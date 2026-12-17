@@ -33,7 +33,7 @@ const EXPECTED = `
   select a.rowid as id, a.name, a.slug, a.description,
     (select group_concat(value, char(10)) from json_each(a.tags)) as tags,
     (select group_concat(json_extract(f.value, '$.content'), char(10))
-     from artifact_versions v, json_each(replace(v.files, '\\u0000', '\\ufffd')) f
+     from artifact_versions v, json_each(replace(replace(replace(v.files, '\\\\', char(1)), '\\u0000', '\\ufffd'), char(1), '\\\\')) f
      where v.id = a.source_version_id) as content
   from artifacts a order by a.rowid`;
 const INDEXED = `select rowid as id, name, slug, description, tags, content from artifact_search order by rowid`;
@@ -240,6 +240,7 @@ describe('artifact_search follows every writer (SPEC-129 Q2)', () => {
           { path: 'big.txt', sha256: '', size: 0, content: long },
           { path: 'next.md', sha256: '', size: 0, content: 'The next file mentions a dugong.' },
           { path: 'escape.md', sha256: '', size: 0, content: 'literal \\u0000 then a manatee' },
+          { path: 'both.md', sha256: '', size: 0, content: 'slash \\\0 nul' },
         ],
       }),
     );
@@ -248,12 +249,18 @@ describe('artifact_search follows every writer (SPEC-129 Q2)', () => {
     expect(search(handle, '\ufffdafter')).toEqual(['validate']);
     expect(search(handle, 'dugong')).toEqual(['validate']);
     expect(search(handle, 'manatee')).toEqual(['validate']);
+    // The six characters `\u0000` are indexed as written, never as U+FFFD (Codex review).
+    expect(search(handle, 'literal \\u0000 then')).toEqual(['validate']);
+    expect(search(handle, 'literal \\ufffd')).toEqual([]);
+    expect(search(handle, 'literal \ufffd')).toEqual([]);
     // The stored files are unchanged: the replacement happens in the index only.
     const stored = JSON.parse(
       String(handle.sqlite.prepare('select files from artifact_versions').get()?.files),
     ) as { content: string }[];
     expect(stored.map((file) => file.content)).toContain(long);
     expect(stored.map((file) => file.content)).toContain('literal \\u0000 then a manatee');
+    // A backslash right before a real NUL: both survive in the index.
+    expect(search(handle, 'slash \\\ufffd nul')).toEqual(['validate']);
   });
 });
 
