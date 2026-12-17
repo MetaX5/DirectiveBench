@@ -1,9 +1,9 @@
 # ADR-0016: Search artifact content through a derived FTS5 trigram index kept by triggers
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
-- **Deciders:** Project maintainer (SPEC-129 Q2 confirmed on 2026-12-17; pending review of this
-  record)
+- **Deciders:** Project maintainer (SPEC-129 Q2 confirmed on 2026-12-17; this record and the
+  first-scan cost below accepted on 2026-12-17)
 - **Related:** [SPEC-129](../specs/2026-12-16-artifact-list-sorting-pagination-search.md) Q2,
   §Architecture, §Data Model, §Edge Cases; [ADR-0002](0002-sqlite-with-node-sqlite.md); issue #53;
   run log [2026-12-17-artifact-list-content-search](../runs/2026-12-17-artifact-list-content-search.md)
@@ -54,7 +54,10 @@ behaviour: a case-insensitive substring, not word matching.
 - Disk use grows by roughly three times the text of chosen versions (the stored copy plus its
   trigram index).
 - Every write of an indexed column costs one FTS row rewrite; a version write also costs one
-  indexed lookup by `source_version_id`. Measured on a first scan of 10 000 artifacts (run log).
+  indexed lookup by `source_version_id`. A first scan of 10 000 new artifacts takes 7.5 s with
+  the index against 4.0 s without it (run log); accepted by the maintainer on 2026-12-17. A
+  rescan with unchanged content costs nothing extra, since the update triggers fire only on a
+  real change.
 - FTS5 with `trigram` needs SQLite 3.34+. Node 22.16.0's `node:sqlite` bundles 3.49.1; a test runs
   on the `oldest-node`, macOS and Windows CI jobs.
 - Case folding of names and descriptions follows SQLite's Unicode tables for queries of 3+ code

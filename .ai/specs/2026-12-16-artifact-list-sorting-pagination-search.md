@@ -54,7 +54,7 @@ Extend the existing GET form and `ArtifactListFilter` rather than adding a clien
 
   | Parameter | Values | Default |
   | --- | --- | --- |
-  | `q` | 1–200 characters (unchanged limit), no control character (U+0000 to U+001F, U+007F) | none |
+  | `q` | 1–200 characters (unchanged limit), no control character (`\p{Cc}`: U+0000 to U+001F, U+007F to U+009F, as for tags) | none |
   | `repository`, `type`, `category` | unchanged | none |
   | `format` | one of `ARTIFACT_FORMATS` | none |
   | `tag` | a tag as stored (SPEC-101 §11 tag rules) | none |
@@ -138,16 +138,16 @@ Alternatives considered:
   text, so a search never matches `[`, `"`, `,` or an escape backslash that no tag contains.
   `content` is
   `(SELECT group_concat(json_extract(f.value, '$.content'), char(10)) FROM artifact_versions v,
-  json_each(replace(v.files, '\u0000', '\ufffd')) f WHERE v.id = <the artifact's
+  json_each(<v.files with each NUL escape replaced>) f WHERE v.id = <the artifact's
   source_version_id>)`. Stored file content may hold U+0000 (discovery sniffs only the first
   8 KiB, and imports accept it), FTS5 stops indexing a value at U+0000, and SQLite's `replace()`
   on text stops at it too (migration 0010). So the NUL is replaced in the JSON text, where it is
   the escape `\u0000`, before `json_extract` decodes it: each NUL is indexed as U+FFFD, the
   repository's NUL substitute, and the text after it and the later files stay searchable
   (prototyped on `node:sqlite` 24: `before<NUL>after` finds both words and the next file).
-  Accepted side effect, search only: a file holding the literal six characters `\u0000` is
-  indexed with `\ufffd` there (its JSON is `\\u0000`, whose tail matches); the stored file and
-  every view of it are unchanged. Writers today
+  Escaped backslashes are set aside first (`\\` becomes `char(1)` and back afterwards), so
+  only a real NUL escape is replaced: a file holding the literal six characters `\u0000` (JSON
+  `\\u0000`) is indexed as written (Codex review of PR #328). Writers today
   (`insertArtifact`, `importArtifactVersion`, `refreshSourceFields`, the tag edits) need no
   change, and a new writer cannot forget the index. Migration 0012 creates the table and the
   triggers and backfills existing rows. An ADR records the choice (FTS5 trigram, triggers,
@@ -272,7 +272,8 @@ Prototype: none (mockups attached to the spec PR when the browser provider is av
   3-character query over the same names, one non-ASCII, one with a supplementary character such
   as `😀a` and `😀ab`).
 - **Control characters in `q`**: `q` is a search box value, so a control character can only come
-  from a crafted URL or form post. The `q` schema rejects U+0000 to U+001F and U+007F: the value
+  from a crafted URL or form post. The `q` schema rejects every control character (`\p{Cc}`:
+  U+0000 to U+001F and U+007F to U+009F, the same class as the tag rule): the value
   is ignored and named in the notice ("Ignored invalid value in the URL: q."), in the URL, in the
   bulk form and in the database API (`listArtifacts` and `setCategoryForListedArtifacts` refuse
   it, like the client's `refuseNulText` does for every parameter). Two reasons: FTS5 ends a query
