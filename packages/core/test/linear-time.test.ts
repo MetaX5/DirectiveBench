@@ -72,10 +72,9 @@ describe('expectLinearTime', () => {
   it.skipIf(!hasThreadClock)(
     'fails N^1.5 code',
     async () => {
-      // The baseline is the linear pass the N^1.5 code repeats. Neither allocates, so garbage
-      // collection on V8's helper threads cannot stretch one side's samples: `textBaseline`
-      // allocates, and measured with the process clock it kept the ratio lower (4.8 to 5.4
-      // against 5.1 to 6.4 with this baseline, Node 22.16; issue #330).
+      // The baseline is the linear pass the N^1.5 code repeats, so both sides do the same work per
+      // character and the ratio is the bare √32 growth (about 5.7), with no allocation or
+      // per-call cost of `textBaseline` in the baseline to narrow the margin over the bound.
       const superlinear = {
         build: words,
         run: countSpacesRepeatedly,

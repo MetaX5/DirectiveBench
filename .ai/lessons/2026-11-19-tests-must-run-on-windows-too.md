@@ -55,8 +55,9 @@ there is a Windows bug or a non-portable test, not noise.
 
 ## Update 2026-12-17 (issue #331)
 
-Tests that migrate a fresh SQLite database on disk take 0.7 to 1 s each on the Windows runner and
-sometimes stall past vitest's 5 s test and 10 s hook defaults. Such a package spreads
-`diskTestTimeouts()` from `vitest.shared.ts` into its config: 30 s on Windows, the defaults on
-Linux and macOS, where a hang still fails fast.
+Tests that migrate a fresh SQLite database or run git on disk take 0.7 to 1 s each on the
+Windows runner and sometimes stall past vitest's 5 s test and 10 s hook defaults (`database`,
+then `runner` once #318 gated it). Such a package spreads `diskTestTimeouts()` from
+`vitest.shared.ts` into its config: 30 s on Windows, the defaults on Linux and macOS, where a hang
+still fails fast. A timed-out test can also leave its temp directory locked (`EPERM` on `rm`).
 
