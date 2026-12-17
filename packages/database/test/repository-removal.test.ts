@@ -216,7 +216,7 @@ describe('removeRepository (SPEC-125 FR-125-14, AC-3)', () => {
     });
     expect(detail?.versions.map((v) => v.version)).toEqual([1]);
     // The artifact also found in b stays active.
-    const listed = await listArtifacts(handle.db);
+    const listed = (await listArtifacts(handle.db, { lifecycle: 'all' })).items;
     expect(listed.find((x) => x.id === claude?.artifactId)).toMatchObject({ missing: false });
     expect(listed.find((x) => x.id === artifactId)).toMatchObject({
       missing: true,

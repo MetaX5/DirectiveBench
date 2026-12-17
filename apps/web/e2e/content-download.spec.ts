@@ -73,7 +73,7 @@ test.afterAll(async () => {
 
 async function openContentTab(page: Page): Promise<void> {
   await page.goto('/artifacts?q=e2e-crlf-download');
-  await page.getByRole('link', { name: 'e2e-crlf-download' }).click();
+  await page.getByRole('link', { name: 'e2e-crlf-download', exact: true }).click();
   await page
     .getByRole('navigation', { name: 'Artifact sections' })
     .getByRole('link', { name: 'Content' })

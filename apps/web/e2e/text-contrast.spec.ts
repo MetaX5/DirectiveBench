@@ -109,9 +109,13 @@ for (const theme of ['light', 'dark'] as const) {
         .run(artifactId),
     );
     try {
-      for (const path of [`/artifacts/${artifactId}`, '/artifacts']) {
+      // The list hides missing artifacts unless Show is Missing or All (SPEC-129 Q4).
+      for (const path of [`/artifacts/${artifactId}`, '/artifacts?lifecycle=missing']) {
         await page.goto(path);
-        await expect(page.getByText('Missing', { exact: true }).first()).toBeVisible();
+        // The "Show" select has a "Missing" option too: wait for the visible Badge.
+        await expect(
+          page.getByText('Missing', { exact: true }).locator('visible=true').first(),
+        ).toBeVisible();
         await scan(`${path} (demo artifact missing)`);
       }
     } finally {

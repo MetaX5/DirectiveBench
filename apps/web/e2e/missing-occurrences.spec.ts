@@ -162,7 +162,7 @@ test.describe.serial('missing occurrences (SPEC-125)', () => {
     ]);
 
     // The list keeps it, with Missing in the Repository cell and 0 occurrences (D5).
-    await page.goto(`/artifacts?q=${GONE}`);
+    await page.goto(`/artifacts?q=${GONE}&lifecycle=all`);
     const row = page.getByRole('row').filter({ hasText: GONE });
     const cells = row.getByRole('cell');
     const repositoryCell = cells.nth(4);
@@ -204,7 +204,7 @@ test.describe.serial('missing occurrences (SPEC-125)', () => {
     await page.goto(`/artifacts/${id}`);
     await expect(page.getByTestId('missing-note')).toHaveCount(0);
     await expect(page.getByTestId('occurrences').getByRole('cell').nth(4)).toHaveText('active');
-    await page.goto(`/artifacts?q=${GONE}`);
+    await page.goto(`/artifacts?q=${GONE}&lifecycle=all`);
     await expect(
       page.getByRole('row').filter({ hasText: GONE }).getByRole('cell').nth(4),
     ).toHaveText(REPOSITORY);
@@ -247,10 +247,14 @@ test.describe.serial('missing occurrences (SPEC-125)', () => {
       await page.getByRole('heading', { level: 1 }).click();
       await page.keyboard.press('Tab');
       await expect(page.getByRole('link', { name: 'Overview' })).toBeFocused();
-      for (const path of [`/artifacts/${id}`, '/artifacts']) {
+      // The list shows missing artifacts under Show: Missing (SPEC-129 Q4); its select has a
+      // "Missing" option too, so wait for the visible Badge.
+      for (const path of [`/artifacts/${id}`, '/artifacts?lifecycle=missing']) {
         await page.setViewportSize({ width: 320, height: 800 });
         await page.goto(path);
-        await expect(page.getByText('Missing', { exact: true }).first()).toBeVisible();
+        await expect(
+          page.getByText('Missing', { exact: true }).locator('visible=true').first(),
+        ).toBeVisible();
         expect(await horizontalOverflow(page), path).toBeLessThanOrEqual(0);
       }
     } finally {
@@ -406,7 +410,7 @@ test.describe.serial('missing occurrences (SPEC-125)', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
 
     // The list keeps the artifact, labelled Missing with 0 occurrences.
-    await page.goto(`/artifacts?q=${GONE}`);
+    await page.goto(`/artifacts?q=${GONE}&lifecycle=all`);
     const cells = page.getByRole('row').filter({ hasText: GONE }).getByRole('cell');
     await expect(cells.nth(4)).toHaveText('Missing');
     await expect(cells.nth(5)).toHaveText('0');

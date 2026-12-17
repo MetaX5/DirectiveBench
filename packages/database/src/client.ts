@@ -167,14 +167,37 @@ function foreignTransaction(sqlite: DatabaseSync): Promise<void> | undefined {
  * I/O inside the callback. Calls cannot be nested: `withTransaction` on the same connection from
  * inside `fn` would wait for the transaction it runs in, so it is rejected instead of deadlocking.
  */
-export async function withTransaction<T>(
+export function withTransaction<T>(
   handle: DatabaseHandle,
   fn: (db: Database) => Promise<T>,
+): Promise<T> {
+  return runTransaction(handle, fn, 'withTransaction', 'BEGIN IMMEDIATE');
+}
+
+/**
+ * Runs `fn` inside a DEFERRED transaction, so every read in it sees one WAL snapshot without
+ * taking SQLite's write lock: writers on other connections (the runner process) are not blocked.
+ * It shares `withTransaction`'s queue on the connection, so statements on the same handle issued
+ * meanwhile wait until `fn` ends; `fn` must run only reads (SPEC-129). Nesting either kind of
+ * transaction inside the other is rejected.
+ */
+export function withReadTransaction<T>(
+  handle: DatabaseHandle,
+  fn: (db: Database) => Promise<T>,
+): Promise<T> {
+  return runTransaction(handle, fn, 'withReadTransaction', 'BEGIN DEFERRED');
+}
+
+async function runTransaction<T>(
+  handle: DatabaseHandle,
+  fn: (db: Database) => Promise<T>,
+  name: string,
+  begin: 'BEGIN IMMEDIATE' | 'BEGIN DEFERRED',
 ): Promise<T> {
   const current = openTransactions.get(handle.sqlite);
   if (current && transactionScope.getStore() === current) {
     throw new Error(
-      "withTransaction cannot be nested: run the inner statements on the callback's db instead",
+      `${name} cannot be nested: run the inner statements on the callback's db instead`,
     );
   }
   const previous = transactionQueues.get(handle.sqlite) ?? Promise.resolve();
@@ -186,7 +209,7 @@ export async function withTransaction<T>(
       return transactionScope.run(open, async () => {
         openTransactions.set(handle.sqlite, open);
         try {
-          handle.sqlite.exec('BEGIN IMMEDIATE');
+          handle.sqlite.exec(begin);
           const result = await fn(handle.db);
           handle.sqlite.exec('COMMIT');
           return result;

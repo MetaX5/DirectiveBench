@@ -141,7 +141,9 @@ describe('artifact name shared', () => {
     await seedRun(handle, targets);
     await seedRun(handle, { ...targets, artifactVersionId: solo.versionId });
     const flags = async () => ({
-      list: Object.fromEntries((await listArtifacts(handle.db)).map((a) => [a.slug, a.nameShared])),
+      list: Object.fromEntries(
+        (await listArtifacts(handle.db)).items.map((a) => [a.slug, a.nameShared]),
+      ),
       runs: Object.fromEntries(
         (await listBenchmarkRuns(handle.db)).map((r) => [r.artifact.slug, r.artifact.nameShared]),
       ),
@@ -185,7 +187,7 @@ describe('category chip shared', () => {
     await setCategoryArchived(handle, { id: first.id, state: 'archived' });
     await updateCategory(handle, { id: second.id, name: 'Platform', description: null });
     const chips = async () => {
-      const listed = (await listArtifacts(handle.db))[0]?.categories ?? [];
+      const listed = (await listArtifacts(handle.db)).items[0]?.categories ?? [];
       const detail = (await getArtifactDetail(handle.db, artifactId))?.categories ?? [];
       expect(detail).toEqual(listed);
       return Object.fromEntries(listed.map((c) => [c.slug, c.chipShared]));

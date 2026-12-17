@@ -1,0 +1,109 @@
+import { ArgTypes, Canvas, Meta } from '@storybook/addon-docs/blocks';
+import * as PaginationStories from '../../components/ui/pagination.stories';
+
+<Meta of={PaginationStories} />
+
+# Pagination
+
+`import { Pagination } from '@/components/ui/pagination'`
+
+## 1. Purpose
+
+Moves through a long list one page at a time, and says which rows are shown and where the
+reader is.
+
+## 2. When to use
+
+- Under a server-paged list whose page is in the URL: the Artifacts list (issue 53), later
+  Results (SPEC-113).
+
+## 3. When not to use
+
+| Situation                                | Use instead                                |
+| ---------------------------------------- | ------------------------------------------ |
+| A list that fits on one page             | Nothing; the table alone                   |
+| Switching a view on the same page (tabs) | A link with `aria-current`                 |
+| Loading more rows into the same page     | Not designed; ask before building one      |
+| Jumping to an arbitrary page number      | Not designed: only Previous and Next today |
+
+## 4. Anatomy
+
+A `<nav aria-label="Pages">` (`data-slot="pagination"`) with the summary on the left, then
+Previous, the position and Next. The links are `next/link` with the `outline` `sm` Button
+classes (`buttonVariants`) and a decorative chevron.
+
+<Canvas of={PaginationStories.Playground} />
+
+## 5. Variants
+
+One look. The first page has no Previous link and the last page has no Next link: the link
+is absent, not disabled, so there is never a control that does nothing. One page has no
+links at all.
+
+<Canvas of={PaginationStories.FirstPage} />
+
+<Canvas of={PaginationStories.LastPage} />
+
+<Canvas of={PaginationStories.SinglePage} />
+
+## 6. States
+
+<Canvas of={PaginationStories.States} sourceState="none" />
+
+The links have the `outline` Button states: hover fills `muted`, focus shows the 2px `ring`
+outline. There is no disabled or loading state: the page renders on the server.
+
+## 7. Accessibility
+
+- Landmark: a `navigation` named "Pages". Use one per list.
+- Names: "Previous page" and "Next page" (`aria-label`); the visible words "Previous" and
+  "Next" are part of the names (WCAG 2.5.3). Chevrons are `aria-hidden`.
+- Keyboard: Tab reaches Previous, then Next; Enter follows the link.
+- Contrast: the summary and position are `text-muted-foreground`, 6.00:1 (light) and 6.91:1
+  (dark) on a card (tokeny.md T04), and higher on the page background. The link border is
+  `border-control` (3:1, tokeny.md D3).
+- Target: 28px high, above the 24px minimum (WCAG 2.5.8).
+
+## 8. Content
+
+- Summary: "Showing 51-100 of 1,234 artifacts": a hyphen between the numbers, never an en
+  dash; the noun names the rows.
+- Position: "Page 2 of 25".
+- The page formats the numbers; the component prints the strings it is given.
+
+## 9. Responsiveness
+
+The row wraps (`flex-wrap`): at 320px the summary takes one line and the links with the
+position the next.
+
+<Canvas of={PaginationStories.NarrowScreen} />
+
+## 10. API
+
+<ArgTypes of={PaginationStories} />
+
+Presentational: the page computes every string and link. Pass `null` for a link that does
+not exist. `className` goes to the `<nav>`.
+
+## 11. Code
+
+```tsx
+<Pagination
+  summary="Showing 51-100 of 1,234 artifacts"
+  position="Page 2 of 25"
+  previousHref="/artifacts?page=1"
+  nextHref="/artifacts?page=3"
+/>
+```
+
+## 12. Do and don't
+
+| Do                                         | Don't                                       |
+| ------------------------------------------ | ------------------------------------------- |
+| Leave out the link that has no page        | A disabled Previous on the first page       |
+| Keep the filters and sort in both links    | A link that drops the current filters       |
+| Links (`next/link`) to a URL with the page | A `Button` with `onClick` that changes page |
+
+## 13. Related
+
+`Table` (the rows it pages), `Button` (the link look), the Filtered list pattern.

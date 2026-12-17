@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { runDisplayStatus } from '../lib/run-status';
+import { displayStatus, runDisplayStatus } from '../src/display-status';
+
+describe('displayStatus', () => {
+  it('maps verdicts to display statuses', () => {
+    expect(displayStatus(null, null)).toBe('not-tested');
+    expect(displayStatus(undefined, undefined)).toBe('not-tested');
+    expect(displayStatus('error', null)).toBe('error');
+    expect(displayStatus('not-comparable', 'passed')).toBe('not-comparable');
+    expect(displayStatus('regressed', 'passed')).toBe('regression');
+    expect(displayStatus('improved', 'passed')).toBe('passed');
+    expect(displayStatus('unchanged', 'failed')).toBe('failed');
+    expect(displayStatus('unstable', 'passed')).toBe('unstable');
+  });
+});
 
 describe('runDisplayStatus', () => {
   it('treats a missing run as not tested', () => {
