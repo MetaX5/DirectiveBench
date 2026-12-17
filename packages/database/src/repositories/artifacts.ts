@@ -1856,8 +1856,8 @@ export type ArtifactLifecycle = (typeof ARTIFACT_LIFECYCLES)[number];
 
 /**
  * Filters of the artifacts list (SPEC-101 FR-101-11 subset, SPEC-129). Every field is optional and
- * they combine with AND. Values are compared exactly, except `q`, a case-insensitive substring of
- * the name or description.
+ * they combine with AND. Values are compared exactly, except `q`, a case-insensitive substring
+ * (`listSearch`).
  */
 export interface ArtifactListFilter {
   q?: string;
@@ -2000,8 +2000,45 @@ async function latestRunKeys(
   return result;
 }
 
-function matchesText(row: { name: string; description: string | null }, q: string): boolean {
-  return row.name.toLowerCase().includes(q) || (row.description ?? '').toLowerCase().includes(q);
+/** The shortest query the trigram index can match, in code points (SPEC-129 Q2). */
+export const MIN_CONTENT_SEARCH_LENGTH = 3;
+
+/**
+ * A control character (U+0000 to U+001F, U+007F to U+009F): never part of a search (SPEC-129
+ * §Edge Cases), as tags never hold one.
+ */
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+/**
+ * How the list searches for `q` (SPEC-129 Q2, ADR-0016): from `MIN_CONTENT_SEARCH_LENGTH` code
+ * points through `artifact_search` (name, slug, description, tags and the chosen version's
+ * files), as one quoted FTS5 string so its operators are literal text; below that, name, slug,
+ * description and tags in JavaScript (`toLowerCase` folding), without content. A query with a
+ * control character is refused: FTS5 ends a query at U+0000, and the index separates tags and
+ * files with a line feed, so a query without one never matches across two of them.
+ */
+function listSearch(
+  filter: ArtifactListFilter,
+): { kind: 'none' } | { kind: 'index'; match: string } | { kind: 'text'; folded: string } {
+  if (filter.q !== undefined && CONTROL_CHARACTER.test(filter.q)) {
+    throw new RangeError('The artifacts list search must not contain control characters');
+  }
+  const q = filter.q?.trim() ?? '';
+  if (q === '') return { kind: 'none' };
+  if ([...q].length >= MIN_CONTENT_SEARCH_LENGTH) {
+    return { kind: 'index', match: `"${q.replaceAll('"', '""')}"` };
+  }
+  return { kind: 'text', folded: q.toLowerCase() };
+}
+
+/** A short query's match: name, slug, description or one tag, folded with `toLowerCase`. */
+function matchesShortQuery(
+  row: { name: string; slug: string; description: string | null; tags: string[] },
+  folded: string,
+): boolean {
+  return [row.name, row.slug, row.description ?? '', ...row.tags].some((text) =>
+    text.toLowerCase().includes(folded),
+  );
 }
 
 /**
@@ -2067,14 +2104,6 @@ function listConditions(db: Database, filter: ArtifactListFilter): SQL[] {
   return conditions;
 }
 
-/**
- * The list's text search, folded as `matchesText` compares it; empty means no search. Text search
- * runs in JavaScript: SQLite's lower() folds ASCII only, `toLowerCase` folds all.
- */
-function listTextQuery(filter: ArtifactListFilter): string {
-  return filter.q?.trim().toLowerCase() ?? '';
-}
-
 /** What the list sorts, filters and pages on, for one matching artifact (SPEC-129). */
 interface ListKey {
   id: string;
@@ -2092,8 +2121,9 @@ interface ListKeyBatch {
 
 /**
  * The one definition of "the artifacts the list shows" (SPEC-129): `listArtifacts`, and through
- * `collectListedIds` the bulk category action, both read it. It applies the SQL conditions, then
- * `q` and `status` in JavaScript, and attaches each artifact's latest run. Without `batch` it reads every
+ * `collectListedIds` the bulk category action, both read it. It applies the SQL conditions and a
+ * search through the index, then a short `q` and `status` in JavaScript, and attaches each
+ * artifact's latest run. Without `batch` it reads every
  * match; with one, at most `batch.limit` artifact rows after `batch.after`, and `next` is where
  * the following batch starts (the last row read, before the JavaScript filters), absent after the
  * last batch. A batch attaches runs only when a filter needs them: the bulk path reads ids only.
@@ -2109,19 +2139,26 @@ async function matchingListKeys(
         and(eq(artifacts.name, batch.after.name), gt(artifacts.id, batch.after.id)),
       )
     : undefined;
+  const search = listSearch(filter);
+  const indexed =
+    search.kind === 'index'
+      ? sql`${artifacts}.rowid in (select rowid from artifact_search where artifact_search match ${search.match})`
+      : undefined;
   const query = db
     .select({
       id: artifacts.id,
       name: artifacts.name,
+      slug: artifacts.slug,
       type: artifacts.type,
       description: artifacts.description,
+      tags: artifacts.tags,
     })
     .from(artifacts)
-    .where(and(...listConditions(db, filter), after))
+    .where(and(...listConditions(db, filter), indexed, after))
     .orderBy(artifacts.name, artifacts.id);
   const rows = batch ? await query.limit(batch.limit) : await query;
-  const q = listTextQuery(filter);
-  const matching = rows.filter((row) => !q || matchesText(row, q));
+  const matching =
+    search.kind === 'text' ? rows.filter((row) => matchesShortQuery(row, search.folded)) : rows;
   // A batch (the bulk path) reads runs only for the status filter, and only for its own rows.
   const runs =
     !batch || filter.status

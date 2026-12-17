@@ -1,4 +1,3 @@
-import { posix } from 'node:path';
 import { parseArtifactFile } from '@directivebench/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -8,10 +7,13 @@ import {
   enqueueRepositoryScanJob,
   finishJob,
   importArtifactVersion,
+  listArtifactIds,
+  listArtifacts,
   refreshSourceFields,
   removeArtifactTag,
   removeRepository,
   setArtifactNotes,
+  setCategoryForListedArtifacts,
   withTransaction,
   type DatabaseHandle,
   type ScannedArtifactInput,
@@ -245,5 +247,130 @@ describe('artifact_search follows every writer (SPEC-129 Q2)', () => {
     ) as { content: string }[];
     expect(stored.map((file) => file.content)).toContain(long);
     expect(stored.map((file) => file.content)).toContain('literal \\u0000 then a manatee');
+  });
+});
+
+describe('the list searches through the index from 3 code points (SPEC-129 Q2)', () => {
+  /** A bundled-style artifact with its own name, description, tags and files. */
+  async function seed(
+    handle: DatabaseHandle,
+    slug: string,
+    options: { description?: string; files?: string[]; tags?: string[] } = {},
+  ) {
+    const files = options.files ?? [`Body of ${slug}.`];
+    await importArtifactVersion(
+      handle,
+      artifactInput(files[0]!, {
+        slug,
+        name: slug,
+        path: `skills/${slug}`,
+        description: options.description ?? `About ${slug}`,
+        files: files.map((content, i) => ({
+          path: i === 0 ? 'SKILL.md' : `extra-${i}.md`,
+          sha256: '',
+          size: 0,
+          content,
+        })),
+      }),
+    );
+    for (const tag of options.tags ?? [])
+      await addArtifactTag(handle, artifactId(handle, slug), tag);
+  }
+  const slugs = async (handle: DatabaseHandle, q: string) =>
+    (await listArtifacts(handle.db, { q })).items.map((item) => item.slug);
+
+  it('finds content, slugs and tags; tags and files never run into each other', async () => {
+    const handle = getHandle();
+    await seed(handle, 'reviewer', {
+      files: ['Primary.', 'A supporting file about kangaroos.'],
+      tags: ['needs "quotes"', 'back\\slash', 'a,b', '[x]', 'first'],
+    });
+    await seed(handle, 'other', { tags: ['second'] });
+    expect(await slugs(handle, 'kangaroo')).toEqual(['reviewer']);
+    expect(await slugs(handle, 'KANGAROOS')).toEqual(['reviewer']);
+    expect(await slugs(handle, 'viewe')).toEqual(['reviewer']);
+    expect(await slugs(handle, 'needs "quotes"')).toEqual(['reviewer']);
+    expect(await slugs(handle, 'back\\slash')).toEqual(['reviewer']);
+    expect(await slugs(handle, 'a,b')).toEqual(['reviewer']);
+    expect(await slugs(handle, '[x]')).toEqual(['reviewer']);
+    // Never the JSON text of the tags, never across two tags or two files.
+    expect(await slugs(handle, '","')).toEqual([]);
+    expect(await slugs(handle, 'stsec')).toEqual([]);
+    expect(await slugs(handle, 'y.A sup')).toEqual([]);
+    expect(await slugs(handle, 'Body of')).toEqual(['other']);
+    // The bulk recomputation lists the same artifacts.
+    expect(await listArtifactIds(handle.db, { q: 'kangaroo' })).toEqual([
+      artifactId(handle, 'reviewer'),
+    ]);
+  });
+
+  it('treats FTS5 syntax as text', async () => {
+    const handle = getHandle();
+    await seed(handle, 'syntax', {
+      files: ['Use a*b, "quoted", x AND y, NEAR(a b), col:umn and pre-fix here.'],
+    });
+    await seed(handle, 'plain', { files: ['Use ab or fix or column.'] });
+    for (const q of ['a*b', '"quoted"', 'x AND y', 'NEAR(a b)', 'col:umn', 'pre-fix', '"']) {
+      expect(await slugs(handle, q), q).toEqual(q === '"' ? [] : ['syntax']);
+    }
+    expect(await slugs(handle, 'quoted"')).toEqual(['syntax']);
+  });
+
+  it('matches shorter queries in name, slug, description and tags only, by code points', async () => {
+    const handle = getHandle();
+    await seed(handle, 'zz-content', { description: 'Plain', files: ['Holds ąę and 😀a inside.'] });
+    await seed(handle, 'ąę-name', { description: 'Plain' });
+    await seed(handle, 'emoji', { description: 'Starts 😀ab here' });
+    await seed(handle, 'tagged', { description: 'Plain', tags: ['qx'] });
+    // No description at all.
+    await importArtifactVersion(
+      handle,
+      artifactInput('Body.', {
+        slug: 'bare',
+        name: 'bare',
+        path: 'skills/bare',
+        description: null,
+      }),
+    );
+    // 2 code points: no content, so `zz-content` is not found.
+    expect(await slugs(handle, 'ąę')).toEqual(['ąę-name']);
+    expect(await slugs(handle, 'ĄĘ')).toEqual(['ąę-name']);
+    expect(await slugs(handle, '😀a')).toEqual(['emoji']);
+    expect(await slugs(handle, 'qx')).toEqual(['tagged']);
+    expect(await slugs(handle, 'zz')).toEqual(['zz-content']);
+    expect(await slugs(handle, 'ba')).toEqual(['bare']);
+    // 3 code points: content too.
+    expect(await slugs(handle, ' ąę a ')).toEqual(['zz-content']);
+    expect(await slugs(handle, '😀ab')).toEqual(['emoji']);
+    expect(await slugs(handle, 'ds ą')).toEqual(['zz-content']);
+  });
+
+  it('folds case with SQLite for 3+ code points: Polish folds, German ß does not become ss', async () => {
+    const handle = getHandle();
+    await seed(handle, 'polish', { description: 'Zażółć gęślą jaźń' });
+    await seed(handle, 'german', { description: 'Die Straße' });
+    expect(await slugs(handle, 'ZAŻÓŁĆ')).toEqual(['polish']);
+    expect(await slugs(handle, 'GĘŚLĄ')).toEqual(['polish']);
+    expect(await slugs(handle, 'STRASSE')).toEqual([]);
+    expect(await slugs(handle, 'straße')).toEqual(['german']);
+  });
+
+  it('refuses a control character in the list, the bulk ids and the bulk action', async () => {
+    const handle = getHandle();
+    await seed(handle, 'one');
+    for (const q of ['a\nb', 'one\t', 'x\u007fy', 'a\u0001b', 'a\u0085b']) {
+      await expect(listArtifacts(handle.db, { q }), JSON.stringify(q)).rejects.toThrow(
+        'The artifacts list search must not contain control characters',
+      );
+      await expect(listArtifactIds(handle.db, { q })).rejects.toThrow(RangeError);
+      await expect(
+        setCategoryForListedArtifacts(handle, {
+          categoryId: 'cat_x',
+          mode: 'assign',
+          filter: { q },
+          listFingerprint: 'x',
+        }),
+      ).rejects.toThrow(RangeError);
+    }
   });
 });
