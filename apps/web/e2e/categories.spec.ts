@@ -1187,7 +1187,7 @@ test.describe.serial('bulk category changes on the filtered Artifacts list', () 
       await page.goto('/artifacts?lifecycle=all');
       await area.getByRole('button', { name: 'Remove from all listed' }).click();
       await expect(area.getByRole('alert')).toContainText(
-        'No filter is set, so this is every artifact in the registry.',
+        'No other filter is set, so this is every artifact in the registry.',
       );
       await area.getByRole('button', { name: 'Cancel' }).click();
       // The default list shows active artifacts only (SPEC-129 Q4), and says so.

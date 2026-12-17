@@ -112,6 +112,16 @@ primitive (stories, docs page, catalogue) was built by a subagent with a fixed f
 | `vitest --config vitest.storybook.config.ts` (web) | 366 passed after the core subpath fix |
 | NFR-101-01, `artifact-list-scale.test.ts`, 10,000 artifacts with versions, occurrences, categories and 6,667 runs, median of 10 | default view 63 ms, sort by score 64 ms, last page 62 ms (budget 300 ms) |
 
+After the browser QA fixes (see Problems): web unit tests 698 passed with 100 % coverage, lint,
+typecheck and format pass, `pnpm build` pass, full `pnpm test:e2e` 229 passed. CI's
+"Oldest supported Node (22.16.0)" job passed on 97c598b.
+
+Browser QA agent (agent-browser, built app via `test-env-up.sh`, demo data plus a 106-artifact
+fixture with tags and missing artifacts): sorting, paging, every filter, chips, back/forward,
+bulk on every page, keyboard order, contrast in both themes, 320px and the console all passed;
+seven findings, all fixed below. Not covered by QA: a screen reader, Firefox/Safari, score sorting
+with several evaluated artifacts, the Regression/Unstable/Error status filters with matching data.
+
 Not verified: Node 22.16 (`oldest-node` CI job) locally; the window function needs SQLite 3.25,
 well below what Node 22.16 bundles.
 
@@ -130,6 +140,23 @@ well below what Node 22.16 bundles.
   filter. Fixed by keying the form on the applied list; the chip e2e test now checks the select
   and submits the form (red first: without the key the select still showed "skill"). The same
   test raced its next click against the navigation; it now waits for each chip removal.
+
+- Browser QA findings, all fixed with tests:
+  1. (medium) Keyboard Next/Previous dropped focus to `<body>` when the link used was gone on the
+     new page: pagination links end in `#artifact-list`, a focusable wrapper around the list that
+     `FocusFragment` focuses (e2e keyboard test).
+  2. The Tag field had no `maxLength`; it now takes the tag limit (64), like the artifact form.
+     A comma in it is still refused with the URL wording, since the GET form puts it in the URL.
+  3. The bulk note said "that match the filters" right after "No filter is set"; unfiltered
+     lists now read "This is all N artifacts, on every page.", and Show: All (which has a chip)
+     reads "No other filter is set".
+  4. `?q=nomatch&page=3` said "showing page 1, the last"; an empty list now says only "Page 3
+     does not exist."
+  5. A page number over nine digits was refused as invalid; any positive integer is now read
+     (capped at `Number.MAX_SAFE_INTEGER`) and shows the last page with its notice.
+  6. "Clear filters" dropped the sort while chip Remove links kept it; it now keeps the order.
+  7. Sort header links used the browser's default focus ring; they now use the design system's
+     2px `outline-ring`.
 
 ## Lessons recorded
 

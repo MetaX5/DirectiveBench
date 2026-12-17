@@ -24,8 +24,9 @@ const viewParamSchemas = {
   dir: z.enum(['asc', 'desc']),
   page: z
     .string()
-    .regex(/^[1-9]\d{0,8}$/)
-    .transform(Number),
+    .regex(/^[1-9]\d*$/)
+    // Any page past the last shows the last one, so a huge number is capped, not refused.
+    .transform((value) => Math.min(Number(value), Number.MAX_SAFE_INTEGER)),
 } as const;
 
 /** The list's order and page from the URL (SPEC-129); invalid values are dropped and named. */
@@ -141,7 +142,10 @@ export function sortHeader(
   };
 }
 
-/** The pagination under the table (SPEC-129 UI/UX); null when everything fits on one page. */
+/**
+ * The pagination under the table (SPEC-129 UI/UX); null when everything fits on one page. Its links
+ * end in `#artifact-list`, the list's focus target.
+ */
 export interface PaginationModel {
   /** "Showing 51-100 of 1,234 artifacts": a hyphen, never an en dash (AGENTS.md §7). */
   summary: string;
@@ -162,7 +166,8 @@ export function paginationModel(
   if (pageCount <= 1) return null;
   const first = (page - 1) * ARTIFACT_LIST_PAGE_SIZE + 1;
   const last = Math.min(page * ARTIFACT_LIST_PAGE_SIZE, total);
-  const at = (target: number) => artifactListHref(filter, { ...view, page: target });
+  const at = (target: number) =>
+    artifactListHref(filter, { ...view, page: target }, `#${LIST_RESULTS_ID}`);
   return {
     summary: `Showing ${formatCount(first)}-${formatCount(last)} of ${formatCount(total)} artifacts`,
     position: `Page ${formatCount(page)} of ${formatCount(pageCount)}`,
@@ -171,10 +176,17 @@ export function paginationModel(
   };
 }
 
-/** The notice for a page past the last one, which shows the last page instead; null otherwise. */
-export function pageNotice(list: Pick<ArtifactListPage, 'page' | 'requestedPage'>): string | null {
+/**
+ * The notice for a page past the last one, which shows the last page instead; null otherwise. An
+ * empty list has no last page to point at, so its notice only names the missing page.
+ */
+export function pageNotice(
+  list: Pick<ArtifactListPage, 'total' | 'page' | 'requestedPage'>,
+): string | null {
   if (list.requestedPage <= list.page) return null;
-  return `Page ${formatCount(list.requestedPage)} does not exist; showing page ${formatCount(list.page)}, the last.`;
+  const missing = `Page ${formatCount(list.requestedPage)} does not exist`;
+  if (list.total === 0) return `${missing}.`;
+  return `${missing}; showing page ${formatCount(list.page)}, the last.`;
 }
 
 /** The "Show" select (SPEC-129 Q4): the empty value is the default, active artifacts. */
@@ -215,6 +227,11 @@ export function missingMatchesHint(
   };
 }
 
+/**
+ * The fragment of the list itself, where focus lands after a Previous or Next link: the link may
+ * be gone on the new page, which would drop focus to <body> (SPEC-129 UI/UX).
+ */
+export const LIST_RESULTS_ID = 'artifact-list';
 /** The fragment of the chip list, where focus lands after a chip is removed (SPEC-129 UI/UX). */
 export const FILTER_CHIPS_ID = 'filters';
 /** The filter form's fragment, the focus target once no chip is left. */

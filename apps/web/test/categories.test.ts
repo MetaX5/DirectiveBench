@@ -671,7 +671,8 @@ describe('bulk category form (SPEC-124 Phase 4, §8.3, §11.4)', () => {
         'This list has 12,400 artifacts. To change a category for all of them, narrow the filters to at most 10,000.',
       notes: [
         'No filter is set, so this is every active artifact.',
-        'This is all 12,400 artifacts that match the filters, on every page.',
+        // QA on PR #325: no "match the filters" right after "No filter is set".
+        'This is all 12,400 artifacts, on every page.',
       ],
     });
   });
@@ -680,12 +681,22 @@ describe('bulk category form (SPEC-124 Phase 4, §8.3, §11.4)', () => {
     const notes = (filter: Parameters<typeof bulkCategoryModel>[0]['filter']) =>
       bulkCategoryModel({ listedIds: ids(2), filter, invalid: [], active, pageCount: 1 }).notes;
     expect(notes({ lifecycle: 'all' })).toEqual([
-      'No filter is set, so this is every artifact in the registry.',
+      // "Show: All" has a chip, so it is the one filter set (QA on PR #325).
+      'No other filter is set, so this is every artifact in the registry.',
     ]);
     expect(notes({ lifecycle: 'missing' })).toEqual([
       'No other filter is set, so this is every missing artifact.',
     ]);
     expect(notes({ lifecycle: 'all', tag: 'review' })).toEqual([]);
     expect(notes({ status: 'passed' })).toEqual([]);
+    expect(
+      bulkCategoryModel({
+        listedIds: ids(60),
+        filter: { type: 'skill' },
+        invalid: [],
+        active,
+        pageCount: 2,
+      }).notes,
+    ).toEqual(['This is all 60 artifacts that match the filters, on every page.']);
   });
 });

@@ -112,7 +112,7 @@ test.describe.serial('artifacts list sorting, pagination, filters and chips (SPE
     expect((await rowNames(page))[0]).toBe(LAST);
 
     await pages.getByRole('link', { name: 'Next page' }).click();
-    await expect(page).toHaveURL(/sort=name&dir=desc&page=2$/);
+    await expect(page).toHaveURL(/sort=name&dir=desc&page=2#artifact-list$/);
     expect(await rowNames(page)).toEqual([FIRST]);
     await page.reload();
     expect(await rowNames(page)).toEqual([FIRST]);
@@ -131,6 +131,34 @@ test.describe.serial('artifacts list sorting, pagination, filters and chips (SPE
     await expect(page.getByTestId('filter-notice')).toHaveText(
       'Ignored invalid values in the URL: sort, page.',
     );
+  });
+
+  test('keyboard paging keeps focus in the list when the link used is gone (QA on PR #325)', async ({
+    page,
+  }) => {
+    await page.goto(listUrl);
+    const pages = page.getByRole('navigation', { name: 'Pages' });
+    await pages.getByRole('link', { name: 'Next page' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(pages).toContainText('Page 2 of 2');
+    // "Next page" is gone on the last page; focus moves to the list instead of <body>.
+    await expect(page.locator('#artifact-list')).toBeFocused();
+    await pages.getByRole('link', { name: 'Previous page' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(pages).toContainText('Page 1 of 2');
+    await expect(page.locator('#artifact-list')).toBeFocused();
+  });
+
+  test('Clear filters keeps the order; the Tag field takes at most a valid tag (QA on PR #325)', async ({
+    page,
+  }) => {
+    await page.goto(`${listUrl}&sort=name&dir=desc`);
+    await expect(page.locator('input[name="tag"]')).toHaveAttribute('maxlength', '64');
+    await page.getByRole('link', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(/\/artifacts\?sort=name&dir=desc$/);
+    await expect(
+      page.getByRole('columnheader', { name: 'Name, sorted descending' }),
+    ).toHaveAttribute('aria-sort', 'descending');
   });
 
   test('the bulk category action counts and changes every page', async ({ page }) => {

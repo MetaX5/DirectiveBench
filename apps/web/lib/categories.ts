@@ -515,13 +515,17 @@ export function bulkCategoryModel({
       ? []
       : [
           lifecycle === 'all'
-            ? 'No filter is set, so this is every artifact in the registry.'
+            ? 'No other filter is set, so this is every artifact in the registry.'
             : lifecycle === 'missing'
               ? 'No other filter is set, so this is every missing artifact.'
               : 'No filter is set, so this is every active artifact.',
         ]),
     ...(pageCount > 1
-      ? [`This is all ${artifactsPhrase(count)} that match the filters, on every page.`]
+      ? [
+          Object.keys(filter).length > 0
+            ? `This is all ${artifactsPhrase(count)} that match the filters, on every page.`
+            : `This is all ${artifactsPhrase(count)}, on every page.`,
+        ]
       : []),
   ];
   const state: BulkRowState =

@@ -42,6 +42,7 @@ import {
   FILTER_CHIPS_ID,
   FILTER_FORM_ID,
   LIFECYCLE_OPTIONS,
+  LIST_RESULTS_ID,
   filterChips,
   STATUS_OPTIONS,
   listViewFields,
@@ -61,6 +62,7 @@ import {
   type SearchParams,
 } from '@/lib/artifacts';
 import { bulkCategoryModel, categoryChipLabel, categoryFilterOptions } from '@/lib/categories';
+import { metadataLimits } from '@/lib/artifact-metadata';
 import { getDatabase } from '@/lib/db';
 import { isMockAgent } from '@/lib/mock-agent';
 import { artifactLinkName, latestRunStatusName } from '@/lib/row-names';
@@ -68,7 +70,7 @@ import { formatDate, formatDelta, formatScore } from '@/lib/utils';
 import { BulkCategoryForm } from './bulk-category-form';
 import { FocusFragment } from './focus-fragment';
 
-const FOCUS_TARGETS = [FILTER_CHIPS_ID, FILTER_FORM_ID];
+const FOCUS_TARGETS = [FILTER_CHIPS_ID, FILTER_FORM_ID, LIST_RESULTS_ID];
 
 export const metadata: Metadata = { title: 'Artifacts' };
 
@@ -218,7 +220,12 @@ export default async function ArtifactsPage({
             </label>
             <label className="flex flex-col gap-1 text-ui text-muted-foreground">
               Tag
-              <Input name="tag" defaultValue={filter.tag ?? ''} className="w-32" />
+              <Input
+                name="tag"
+                defaultValue={filter.tag ?? ''}
+                maxLength={metadataLimits.tagLength}
+                className="w-32"
+              />
             </label>
             <label className="flex flex-col gap-1 text-ui text-muted-foreground">
               Evaluation status
@@ -245,15 +252,16 @@ export default async function ArtifactsPage({
               Filter
             </Button>
             {filtered || invalid.length || unknown.length ? (
-              <Link href="/artifacts" className="h-8 px-2 text-body leading-8 underline">
+              // Clearing the filters keeps the order, as a chip's Remove link does.
+              <Link
+                href={artifactListHref({}, { sort: view.sort, dir: view.dir })}
+                className="h-8 px-2 text-body leading-8 underline"
+              >
                 Clear filters
               </Link>
             ) : null}
           </form>
-          <FocusFragment
-            targets={FOCUS_TARGETS}
-            state={chips.map((chip) => chip.removeHref).join(' ')}
-          />
+          <FocusFragment targets={FOCUS_TARGETS} state={artifactListHref(filter, view)} />
           {chips.length > 0 ? (
             // Focus lands here after a chip's Remove link (its URL ends in #filters).
             <ul
@@ -292,160 +300,165 @@ export default async function ArtifactsPage({
           ) : null}
           <BulkCategoryForm model={bulk} />
 
-          {artifacts.length === 0 ? (
-            <EmptyState
-              title={registryEmpty ? 'No artifacts yet' : 'No artifacts match the filters'}
-            >
-              {hint ? (
-                <span data-testid="missing-hint">
-                  {hint.text}{' '}
-                  <Link href={hint.href} className="underline">
-                    {hint.linkText}
-                  </Link>
-                  .
-                </span>
-              ) : registryEmpty ? (
-                <>
-                  Register and scan a repository on the{' '}
-                  <Link href="/repositories" className="underline">
-                    Repositories
-                  </Link>{' '}
-                  page, or run <code className="font-mono">npx directivebench demo</code> to load
-                  the bundled example skill.
-                </>
-              ) : null}
-            </EmptyState>
-          ) : (
-            <Table>
-              <THead>
-                <TR>
-                  {header('name')}
-                  {header('type')}
-                  <TH>Description</TH>
-                  <TH>Categories</TH>
-                  <TH>Repository</TH>
-                  <TH className="text-right">Occurrences</TH>
-                  <TH>Compatibility</TH>
-                  {header('score', 'text-right')}
-                  {header('delta', 'text-right')}
-                  {header('evaluated')}
-                  <TH>Status</TH>
-                </TR>
-              </THead>
-              <TBody>
-                {artifacts.map((a) => {
-                  const e = a.latestEvaluation;
-                  return (
-                    <TR key={a.id} data-artifact-id={a.id}>
-                      {/* Names can be paths (`dir/AGENTS.md`) or snake_case and repository names
+          {/* Focus lands here after a Previous or Next link (its URL ends in #artifact-list). */}
+          <div id={LIST_RESULTS_ID} tabIndex={-1} className="outline-none">
+            {artifacts.length === 0 ? (
+              <EmptyState
+                title={registryEmpty ? 'No artifacts yet' : 'No artifacts match the filters'}
+              >
+                {hint ? (
+                  <span data-testid="missing-hint">
+                    {hint.text}{' '}
+                    <Link href={hint.href} className="underline">
+                      {hint.linkText}
+                    </Link>
+                    .
+                  </span>
+                ) : registryEmpty ? (
+                  <>
+                    Register and scan a repository on the{' '}
+                    <Link href="/repositories" className="underline">
+                      Repositories
+                    </Link>{' '}
+                    page, or run <code className="font-mono">npx directivebench demo</code> to load
+                    the bundled example skill.
+                  </>
+                ) : null}
+              </EmptyState>
+            ) : (
+              <Table>
+                <THead>
+                  <TR>
+                    {header('name')}
+                    {header('type')}
+                    <TH>Description</TH>
+                    <TH>Categories</TH>
+                    <TH>Repository</TH>
+                    <TH className="text-right">Occurrences</TH>
+                    <TH>Compatibility</TH>
+                    {header('score', 'text-right')}
+                    {header('delta', 'text-right')}
+                    {header('evaluated')}
+                    <TH>Status</TH>
+                  </TR>
+                </THead>
+                <TBody>
+                  {artifacts.map((a) => {
+                    const e = a.latestEvaluation;
+                    return (
+                      <TR key={a.id} data-artifact-id={a.id}>
+                        {/* Names can be paths (`dir/AGENTS.md`) or snake_case and repository names
                           one long word: they wrap anywhere, within a minimum width. */}
-                      <TD className="min-w-40 font-medium wrap-anywhere">
-                        <Link
-                          href={`/artifacts/${a.id}`}
-                          className="hover:underline"
-                          aria-label={artifactLinkName(a)}
-                        >
-                          {a.name}
-                        </Link>
-                        <span className="ml-1 text-ui text-muted-foreground">
-                          v{a.latestVersion}
-                        </span>
-                        {/* A name another artifact has, of any type, adds the slug (issue 236,
-                            L2). It wraps at its hyphens inside the cell (issue 122). */}
-                        {a.nameShared ? (
-                          <span
-                            className="text-ui font-normal text-muted-foreground"
-                            data-testid="artifact-slug"
+                        <TD className="min-w-40 font-medium wrap-anywhere">
+                          <Link
+                            href={`/artifacts/${a.id}`}
+                            className="hover:underline"
+                            aria-label={artifactLinkName(a)}
                           >
-                            , slug <span className="font-mono">{a.slug}</span>
+                            {a.name}
+                          </Link>
+                          <span className="ml-1 text-ui text-muted-foreground">
+                            v{a.latestVersion}
                           </span>
-                        ) : null}
-                        {/* Same name and format as another artifact (SPEC-126 §11.4 G1, G2):
-                            on its own line, so it never widens the column (issue 122). */}
-                        {a.possibleDuplicates > 0 ? (
-                          <div className="mt-1">
-                            <Badge
-                              variant="outline"
-                              className="whitespace-nowrap"
-                              data-testid="possible-duplicate"
+                          {/* A name another artifact has, of any type, adds the slug (issue 236,
+                            L2). It wraps at its hyphens inside the cell (issue 122). */}
+                          {a.nameShared ? (
+                            <span
+                              className="text-ui font-normal text-muted-foreground"
+                              data-testid="artifact-slug"
                             >
-                              Possible duplicate
-                            </Badge>
-                          </div>
-                        ) : null}
-                      </TD>
-                      <TD>
-                        <Badge variant="outline">{a.type}</Badge>
-                      </TD>
-                      <TD
-                        className="max-w-60 truncate text-muted-foreground"
-                        title={a.description ?? ''}
-                      >
-                        {a.description ?? 'No description'}
-                      </TD>
-                      <TD>
-                        <div className="flex flex-wrap gap-1">
-                          {/* Active categories first, then archived ones, muted (FR-124-14).
+                              , slug <span className="font-mono">{a.slug}</span>
+                            </span>
+                          ) : null}
+                          {/* Same name and format as another artifact (SPEC-126 §11.4 G1, G2):
+                            on its own line, so it never widens the column (issue 122). */}
+                          {a.possibleDuplicates > 0 ? (
+                            <div className="mt-1">
+                              <Badge
+                                variant="outline"
+                                className="whitespace-nowrap"
+                                data-testid="possible-duplicate"
+                              >
+                                Possible duplicate
+                              </Badge>
+                            </div>
+                          ) : null}
+                        </TD>
+                        <TD>
+                          <Badge variant="outline">{a.type}</Badge>
+                        </TD>
+                        <TD
+                          className="max-w-60 truncate text-muted-foreground"
+                          title={a.description ?? ''}
+                        >
+                          {a.description ?? 'No description'}
+                        </TD>
+                        <TD>
+                          <div className="flex flex-wrap gap-1">
+                            {/* Active categories first, then archived ones, muted (FR-124-14).
                               Badges break only between words (SPEC-101, issue 122). */}
-                          {a.categories.map((c) => (
-                            <Badge key={c.slug} variant={c.archived ? 'muted' : 'secondary'}>
-                              {/* Same chip text as another category: the slug tells them apart
+                            {a.categories.map((c) => (
+                              <Badge key={c.slug} variant={c.archived ? 'muted' : 'secondary'}>
+                                {/* Same chip text as another category: the slug tells them apart
                                   (issue 227, K5). One inline span, since the Badge is a flex box. */}
-                              {c.chipShared ? (
-                                <span className="min-w-0" data-testid="category-slug">
-                                  {categoryChipLabel(c)}, slug{' '}
-                                  <span className="font-mono">{c.slug}</span>
-                                </span>
-                              ) : (
-                                categoryChipLabel(c)
-                              )}
-                            </Badge>
-                          ))}
-                        </div>
-                      </TD>
-                      <TD
-                        className="min-w-32 text-ui text-muted-foreground wrap-anywhere"
-                        title={a.missing ? undefined : a.repositories.map((r) => r.name).join(', ')}
-                      >
-                        {/* No active occurrence anywhere: missing (SPEC-125 FR-125-11, D5). */}
-                        {a.missing ? (
-                          <Badge variant="muted">Missing</Badge>
-                        ) : (
-                          repositoriesLabel(a.repositories)
-                        )}
-                      </TD>
-                      <TD className="text-right tabular-nums">{a.occurrenceCount}</TD>
-                      <TD
-                        className="text-ui text-muted-foreground"
-                        title="Agent compatibility validation is planned"
-                      >
-                        Not validated
-                      </TD>
-                      <TD className="text-right tabular-nums" data-testid="latest-score">
-                        {/* min-w-max keeps the mock label on one line in the table. */}
-                        <div className="flex min-w-max flex-col items-end gap-1">
-                          <span>{formatScore(e?.candidateScore)}</span>
-                          {isMockAgent(e?.agentAdapterId) ? <MockBadge /> : null}
-                        </div>
-                      </TD>
-                      <TD className="text-right tabular-nums">{formatDelta(e?.delta)}</TD>
-                      <TD className="text-ui text-muted-foreground">
-                        {e ? formatDate(e.finishedAt ?? e.startedAt) : 'Not run'}
-                      </TD>
-                      <TD>
-                        {e ? (
-                          <LatestRunLink artifact={a} evaluation={e} />
-                        ) : (
-                          <StatusBadge status="not-tested" />
-                        )}
-                      </TD>
-                    </TR>
-                  );
-                })}
-              </TBody>
-            </Table>
-          )}
-          {pagination ? <Pagination {...pagination} className="mt-4" /> : null}
+                                {c.chipShared ? (
+                                  <span className="min-w-0" data-testid="category-slug">
+                                    {categoryChipLabel(c)}, slug{' '}
+                                    <span className="font-mono">{c.slug}</span>
+                                  </span>
+                                ) : (
+                                  categoryChipLabel(c)
+                                )}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TD>
+                        <TD
+                          className="min-w-32 text-ui text-muted-foreground wrap-anywhere"
+                          title={
+                            a.missing ? undefined : a.repositories.map((r) => r.name).join(', ')
+                          }
+                        >
+                          {/* No active occurrence anywhere: missing (SPEC-125 FR-125-11, D5). */}
+                          {a.missing ? (
+                            <Badge variant="muted">Missing</Badge>
+                          ) : (
+                            repositoriesLabel(a.repositories)
+                          )}
+                        </TD>
+                        <TD className="text-right tabular-nums">{a.occurrenceCount}</TD>
+                        <TD
+                          className="text-ui text-muted-foreground"
+                          title="Agent compatibility validation is planned"
+                        >
+                          Not validated
+                        </TD>
+                        <TD className="text-right tabular-nums" data-testid="latest-score">
+                          {/* min-w-max keeps the mock label on one line in the table. */}
+                          <div className="flex min-w-max flex-col items-end gap-1">
+                            <span>{formatScore(e?.candidateScore)}</span>
+                            {isMockAgent(e?.agentAdapterId) ? <MockBadge /> : null}
+                          </div>
+                        </TD>
+                        <TD className="text-right tabular-nums">{formatDelta(e?.delta)}</TD>
+                        <TD className="text-ui text-muted-foreground">
+                          {e ? formatDate(e.finishedAt ?? e.startedAt) : 'Not run'}
+                        </TD>
+                        <TD>
+                          {e ? (
+                            <LatestRunLink artifact={a} evaluation={e} />
+                          ) : (
+                            <StatusBadge status="not-tested" />
+                          )}
+                        </TD>
+                      </TR>
+                    );
+                  })}
+                </TBody>
+              </Table>
+            )}
+            {pagination ? <Pagination {...pagination} className="mt-4" /> : null}
+          </div>
         </CardContent>
       </Card>
     </div>
@@ -469,7 +482,7 @@ function SortableHeader({
       <Link
         href={model.href}
         aria-label={model.accessibleName}
-        className="inline-flex items-center gap-1 hover:underline"
+        className="inline-flex items-center gap-1 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
       >
         {model.label}
         {model.direction ? <Arrow aria-hidden className="size-3.5" /> : null}

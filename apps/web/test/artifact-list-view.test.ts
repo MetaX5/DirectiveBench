@@ -26,7 +26,7 @@ describe('parseArtifactListView (SPEC-129)', () => {
   });
 
   it('ignores and names invalid or repeated values', () => {
-    for (const page of ['0', '-1', '1.5', 'two', '01', '1234567890']) {
+    for (const page of ['0', '-1', '1.5', 'two', '01', '1e3']) {
       expect(parseArtifactListView({ page }).invalid, page).toEqual(['page']);
     }
     expect(parseArtifactListView({ sort: 'updated', dir: 'up', page: ['1', '2'] })).toEqual({
@@ -104,6 +104,16 @@ describe('sortHeader (SPEC-129)', () => {
   });
 });
 
+describe('parseArtifactListView page bounds', () => {
+  it('caps a huge page number so it shows the last page, not an invalid-value notice (QA on PR #325)', () => {
+    expect(parseArtifactListView({ page: '1234567890' }).value).toEqual({ page: 1234567890 });
+    expect(parseArtifactListView({ page: '99999999999999999999' })).toEqual({
+      value: { page: Number.MAX_SAFE_INTEGER },
+      invalid: [],
+    });
+  });
+});
+
 describe('paginationModel (SPEC-129)', () => {
   it('is absent for one page', () => {
     expect(paginationModel({ total: 50, page: 1, pageCount: 1 }, {}, {})).toBeNull();
@@ -115,13 +125,14 @@ describe('paginationModel (SPEC-129)', () => {
     ).toEqual({
       summary: 'Showing 51-100 of 1,234 artifacts',
       position: 'Page 2 of 25',
-      previousHref: '/artifacts?q=x&sort=score',
-      nextHref: '/artifacts?q=x&sort=score&page=3',
+      // The fragment moves focus to the list, since the link used may be gone (QA on PR #325).
+      previousHref: '/artifacts?q=x&sort=score#artifact-list',
+      nextHref: '/artifacts?q=x&sort=score&page=3#artifact-list',
     });
     expect(paginationModel({ total: 51, page: 2, pageCount: 2 }, {}, {})).toEqual({
       summary: 'Showing 51-51 of 51 artifacts',
       position: 'Page 2 of 2',
-      previousHref: '/artifacts',
+      previousHref: '/artifacts#artifact-list',
       nextHref: null,
     });
     expect(paginationModel({ total: 51, page: 1, pageCount: 2 }, {}, {})?.previousHref).toBeNull();
@@ -130,10 +141,14 @@ describe('paginationModel (SPEC-129)', () => {
 
 describe('pageNotice (SPEC-129)', () => {
   it('names a page past the last one', () => {
-    expect(pageNotice({ page: 4, requestedPage: 9 })).toBe(
+    expect(pageNotice({ total: 160, page: 4, requestedPage: 9 })).toBe(
       'Page 9 does not exist; showing page 4, the last.',
     );
-    expect(pageNotice({ page: 2, requestedPage: 2 })).toBeNull();
+    expect(pageNotice({ total: 60, page: 2, requestedPage: 2 })).toBeNull();
+  });
+
+  it('does not call page 1 of an empty list "the last" (QA on PR #325)', () => {
+    expect(pageNotice({ total: 0, page: 1, requestedPage: 3 })).toBe('Page 3 does not exist.');
   });
 });
 
