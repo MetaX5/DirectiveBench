@@ -3,6 +3,7 @@ import { access, mkdir, chmod, lstat, readdir, realpath, rm, stat } from 'node:f
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { isSafeBranchName, type RepositoryTreeEntry } from '@directivebench/core';
 import { errnoCode, runGitProcess, type GitProcessResult } from './git-process';
+import { CACHE_REMOVAL } from './hosted-cache';
 import { absolutePathEntries } from './repository-registration';
 
 /**
@@ -619,14 +620,14 @@ export async function fetchSnapshot(
   // Absent: clone. Any other error is a cache that cannot be checked (fail closed).
   const exists = await lstat(target.cacheDir).then(() => true, absentAs(false));
   if (exists && !(await holdsOnlyBranch(context, target))) {
-    await rm(target.cacheDir, { recursive: true, force: true });
+    await rm(target.cacheDir, CACHE_REMOVAL);
   } else if (exists) {
     const fetched = await fetchInto(context, target);
     if (fetched.ok) return fetched;
-    await rm(target.cacheDir, { recursive: true, force: true });
+    await rm(target.cacheDir, CACHE_REMOVAL);
   }
   const cloned = await cloneInto(context, target);
-  if (!cloned.ok) await rm(target.cacheDir, { recursive: true, force: true });
+  if (!cloned.ok) await rm(target.cacheDir, CACHE_REMOVAL);
   return cloned;
 }
 

@@ -47,6 +47,12 @@ function createRunner(overrides: Partial<ConstructorParameters<typeof LocalRunne
   });
 }
 
+/**
+ * The hanging `git` is a `sh` script, which Windows cannot start as `git` (it needs an `.exe`,
+ * and the runner never spawns through a shell): those tests are POSIX-only (issue #301).
+ */
+const posixOnly = it.skipIf(process.platform === 'win32');
+
 /** Puts a `git` that hangs first on PATH, so a registration stays running until aborted. */
 function hangingGit(): void {
   const bin = join(sources, 'fake-bin');
@@ -110,7 +116,7 @@ describe('repository-registration jobs', () => {
     expect((await getJob(handle.db, job.id))?.result).toBeNull();
   });
 
-  it('turns a cancellation request into `cancelled` while git runs', async () => {
+  posixOnly('turns a cancellation request into `cancelled` while git runs', async () => {
     hangingGit();
     const job = await enqueueRepositoryRegistrationJob(handle.db, { path: sources });
     const runner = createRunner({ heartbeatIntervalMs: 10 });
@@ -122,7 +128,7 @@ describe('repository-registration jobs', () => {
     expect(await listRepositories(handle.db)).toEqual([]);
   });
 
-  it('records a registration interrupted by shutdown as `interrupted`', async () => {
+  posixOnly('records a registration interrupted by shutdown as `interrupted`', async () => {
     hangingGit();
     const job = await enqueueRepositoryRegistrationJob(handle.db, { path: sources });
     const runner = createRunner();

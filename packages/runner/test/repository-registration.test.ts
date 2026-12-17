@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join, relative } from 'node:path';
+import { basename, delimiter, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -94,6 +94,16 @@ function options(overrides: Partial<LocalPathInspectionOptions> = {}): LocalPath
   return { homeDir: root, env: process.env, signal: new AbortController().signal, ...overrides };
 }
 
+/**
+ * Tests whose fake `git` is a `sh` script: Windows cannot start a script as `git` (it needs an
+ * `.exe`, and the runner never spawns through a shell), so they are POSIX-only (issue #301). What
+ * they check (parsing git's answers, the timeout, cancellation) is platform-independent code.
+ */
+const fakeGitPosixOnly = it.skipIf(process.platform === 'win32');
+
+/** chmod and the POSIX order of `..` after a link do not exist on Windows (issue #301). */
+const posixOnly = it.skipIf(process.platform === 'win32');
+
 /** A directory whose `git` executable is the given shell script; nothing else is on PATH. */
 function fakeGit(script: string): NodeJS.ProcessEnv {
   const bin = makeDir('fake-bin');
@@ -147,7 +157,12 @@ describe('inspectLocalPath', () => {
   });
 
   it('names the file-system root after its path', async () => {
-    expect(await inspectLocalPath('/', options())).toMatchObject({ location: '/', name: '/' });
+    // On Windows `/` is the root of the current drive, e.g. `D:\` (issue #301).
+    const fsRoot = resolve('/');
+    expect(await inspectLocalPath('/', options())).toMatchObject({
+      location: fsRoot,
+      name: fsRoot,
+    });
   });
 
   it('leaves the branch unknown for a detached HEAD', async () => {
@@ -189,7 +204,8 @@ describe('inspectLocalPath', () => {
     expect(existsSync(join(root, 'nope'))).toBe(false);
   });
 
-  it('rejects directories it cannot read or reach (denied paths)', async () => {
+  // chmod 000 makes no directory unreadable on Windows (issue #301).
+  posixOnly('rejects directories it cannot read or reach (denied paths)', async () => {
     const locked = makeDir('locked');
     makeDir('locked', 'inner');
     chmodSync(locked, 0o000);
@@ -235,7 +251,7 @@ describe('inspectLocalPath', () => {
     expect(existsSync(marker)).toBe(false);
   });
 
-  it('reports a git that cannot be started', async () => {
+  fakeGitPosixOnly('reports a git that cannot be started', async () => {
     const dir = makeDir('rules');
     const env = fakeGit('');
     // A shebang pointing at a missing interpreter makes the spawn itself fail.
@@ -275,7 +291,9 @@ describe('inspectLocalPath', () => {
     });
   });
 
-  it('resolves .. after following symlinks', async () => {
+  // Windows resolves `..` before it follows a link (`link\..` is the link's parent), so the
+  // POSIX order this test checks does not exist there (issue #301).
+  posixOnly('resolves .. after following symlinks', async () => {
     const repo = makeRepo('skills');
     makeDir('skills', 'sub');
     symlinkSync(join(repo, 'sub'), join(root, 'link'));
@@ -298,7 +316,7 @@ describe('inspectLocalPath', () => {
     });
   });
 
-  it('fails closed when git does not answer in time', async () => {
+  fakeGitPosixOnly('fails closed when git does not answer in time', async () => {
     const dir = makeDir('rules');
     const env = fakeGit('exec sleep 5');
 
@@ -310,7 +328,7 @@ describe('inspectLocalPath', () => {
     expect(LOCAL_GIT_TIMEOUT_MS).toBe(2000);
   });
 
-  it('fails closed on unexpected git errors and answers', async () => {
+  fakeGitPosixOnly('fails closed on unexpected git errors and answers', async () => {
     const dir = makeDir('rules');
     const cases: [string, string][] = [
       [
@@ -331,38 +349,47 @@ describe('inspectLocalPath', () => {
     }
   });
 
-  it('rejects a work-tree answer when no .git entry exists at or above the path', async () => {
-    const dir = makeDir('rules');
-    const env = fakeGit('case "$*" in *rev-parse*) printf "true\\n\\n" ;; esac');
+  fakeGitPosixOnly(
+    'rejects a work-tree answer when no .git entry exists at or above the path',
+    async () => {
+      const dir = makeDir('rules');
+      const env = fakeGit('case "$*" in *rev-parse*) printf "true\\n\\n" ;; esac');
 
-    expect(await inspectLocalPath(dir, options({ env }))).toMatchObject({
-      ok: false,
-      code: 'git-failed',
-    });
-  });
+      expect(await inspectLocalPath(dir, options({ env }))).toMatchObject({
+        ok: false,
+        code: 'git-failed',
+      });
+    },
+  );
 
-  it('accepts a work-tree answer without cdup and an empty branch as unknown', async () => {
-    const dir = makeDir('rules');
-    makeDir('rules', '.git');
-    const env = fakeGit('case "$*" in *rev-parse*) printf true ;; esac');
+  fakeGitPosixOnly(
+    'accepts a work-tree answer without cdup and an empty branch as unknown',
+    async () => {
+      const dir = makeDir('rules');
+      makeDir('rules', '.git');
+      const env = fakeGit('case "$*" in *rev-parse*) printf true ;; esac');
 
-    expect(await inspectLocalPath(dir, options({ env }))).toEqual({
-      ok: true,
-      provider: 'local-git',
-      location: dir,
-      name: 'rules',
-      defaultBranch: null,
-    });
-  });
+      expect(await inspectLocalPath(dir, options({ env }))).toEqual({
+        ok: true,
+        provider: 'local-git',
+        location: dir,
+        name: 'rules',
+        defaultBranch: null,
+      });
+    },
+  );
 
-  it('stops when the job is cancelled before or during the git queries', async () => {
+  it('stops when the job is cancelled before the git queries', async () => {
     const dir = makeDir('rules');
     const cancelled = new AbortController();
     cancelled.abort('cancelled');
     await expect(
       inspectLocalPath(dir, options({ signal: cancelled.signal })),
     ).rejects.toBeInstanceOf(RegistrationCancelledError);
+  });
 
+  fakeGitPosixOnly('stops when the job is cancelled during the git queries', async () => {
+    const dir = makeDir('rules');
     makeDir('rules', '.git');
     const env = fakeGit('case "$*" in *rev-parse*) printf "true\\n\\n" ;; *) exec sleep 5 ;; esac');
     const controller = new AbortController();
@@ -425,7 +452,8 @@ describe('read-only guarantee (FR-104-11, FR-104-12)', () => {
     const { repo, marker } = maliciousRepo();
     git(repo, 'status', '--short');
     const ran = readFileSync(marker, 'utf8');
-    expect(ran).toMatch(/fsmonitor/);
+    // Git for Windows did not run the `core.fsmonitor` script in CI (issue #301); it runs the hooks.
+    if (process.platform !== 'win32') expect(ran).toMatch(/fsmonitor/);
     expect(ran).toMatch(/post-index-change/);
   });
 

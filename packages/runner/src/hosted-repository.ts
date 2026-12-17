@@ -56,7 +56,7 @@ import {
   type HostedGitTransport,
   type SnapshotEntry,
 } from './hosted-git';
-import { REPOSITORY_ID } from './hosted-cache';
+import { CACHE_REMOVAL, REPOSITORY_ID } from './hosted-cache';
 import { findGitExecutable } from './repository-registration';
 import {
   ScanCancelledError,
@@ -434,7 +434,7 @@ async function fetchCandidates(
   // A git step that fails on the cache (listing, blob download, read) deletes it: it may be over
   // the size limit or inconsistent, and the next scan starts from a fresh clone (SPEC-105 §13).
   const drop = async (result: ScanFailure): Promise<ScanFailure> => {
-    await rm(cacheDir, { recursive: true, force: true });
+    await rm(cacheDir, CACHE_REMOVAL);
     return result;
   };
   const listing = await listSnapshot(context, cacheDir, snapshot.commitSha);

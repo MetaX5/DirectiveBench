@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as core from '@directivebench/core';
@@ -124,6 +124,18 @@ function write(root: string, files: Record<string, string>): void {
     writeFileSync(join(root, relPath), content);
   }
 }
+
+/**
+ * Points the runner's home directory at `home`. The runner passes `os.homedir()`, which reads
+ * `HOME` on POSIX and `USERPROFILE` on Windows (issue #301), so both are stubbed.
+ */
+function stubHome(home: string): void {
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('USERPROFILE', home);
+}
+
+/** chmod cannot make a directory unreadable on Windows (issue #301): those tests are POSIX-only. */
+const posixOnly = it.skipIf(process.platform === 'win32');
 
 const touch = (path: string) => `#!/bin/sh\ntouch "${path}"\n`;
 
@@ -397,7 +409,7 @@ describe('repository-scan jobs', () => {
   it('reads nothing outside the registered repository, including user-level skill folders', async () => {
     const home = join(sources, 'home');
     write(home, { '.claude/skills/global/SKILL.md': '---\nname: global\n---\n' });
-    vi.stubEnv('HOME', home);
+    stubHome(home);
     write(sources, { 'sibling/AGENTS.md': '# Sibling\n' });
     const project = join(sources, 'project');
     write(project, { 'AGENTS.md': '# Project\n' });
@@ -422,7 +434,7 @@ describe('repository-scan jobs', () => {
       // A project's own `.claude/skills` is not user-level and is scanned.
       'project/.claude/skills/local/SKILL.md': '---\nname: local\n---\n',
     });
-    vi.stubEnv('HOME', home);
+    stubHome(home);
     vi.stubEnv('XDG_CONFIG_HOME', '');
     vi.stubEnv('CLAUDE_CONFIG_DIR', '');
     vi.stubEnv('CODEX_HOME', '');
@@ -459,7 +471,7 @@ describe('repository-scan jobs', () => {
       'notes.txt': 'not a directory\n',
     });
     symlinkSync(join(sources, 'dotfiles/codex'), join(home, '.codex'));
-    vi.stubEnv('HOME', home);
+    stubHome(home);
     vi.stubEnv('XDG_CONFIG_HOME', join(sources, 'xdg'));
     vi.stubEnv('CLAUDE_CONFIG_DIR', join(sources, 'claude-config'));
     vi.stubEnv('CODEX_HOME', join(sources, 'codex-home'));
@@ -495,7 +507,7 @@ describe('repository-scan jobs', () => {
     });
     mkdirSync(join(sources, 'bob'));
     symlinkSync(join(sources, 'dotfiles/bob-claude'), join(sources, 'bob/.claude'));
-    vi.stubEnv('HOME', home);
+    stubHome(home);
     const repository = await register(sources, 'local-directory');
 
     const result = await scan(repository.id);
@@ -515,7 +527,7 @@ describe('repository-scan jobs', () => {
     // 60 sibling homes, each with a `.claude` folder: 60 skipped folders, more than the cap.
     const siblings = Array.from({ length: 60 }, (_, i) => `user${String(i).padStart(2, '0')}`);
     for (const user of siblings) write(join(sources, user), { '.claude/CLAUDE.md': '# Theirs\n' });
-    vi.stubEnv('HOME', home);
+    stubHome(home);
     vi.stubEnv('XDG_CONFIG_HOME', '');
     vi.stubEnv('CLAUDE_CONFIG_DIR', '');
     vi.stubEnv('CODEX_HOME', '');
@@ -534,7 +546,7 @@ describe('repository-scan jobs', () => {
     write(home, { '.claude/skills/global/SKILL.md': '---\nname: global\n---\n' });
     const neighbour = join(sources, 'team-repo');
     write(neighbour, { '.claude/skills/team/SKILL.md': '---\nname: team\n---\n' });
-    vi.stubEnv('HOME', home);
+    stubHome(home);
     const repository = await register(neighbour, 'local-directory');
 
     expect(await scan(repository.id)).toMatchObject({
@@ -548,7 +560,7 @@ describe('repository-scan jobs', () => {
   it('reads nothing from a registered location that is itself a user-level folder', async () => {
     const home = join(sources, 'home');
     write(home, { '.claude/skills/global/SKILL.md': '---\nname: global\n---\n' });
-    vi.stubEnv('HOME', home);
+    stubHome(home);
     const repository = await register(join(home, '.claude', 'skills'), 'local-directory');
 
     expect(await scan(repository.id)).toMatchObject({
@@ -563,12 +575,14 @@ describe('repository-scan jobs', () => {
 
   it('lists the user-level folders of a home directory that cannot be resolved', async () => {
     const env = { XDG_CONFIG_HOME: 'relative/xdg', CLAUDE_CONFIG_DIR: 'relative', CODEX_HOME: '' };
+    // `resolve`: on Windows the root-relative path gets the current drive (issue #301).
+    const home = resolve('/nonexistent-home');
     expect(await userLevelAgentFolders('/nonexistent-home', env, '/')).toEqual([
-      '/nonexistent-home/.agents',
-      '/nonexistent-home/.claude',
-      '/nonexistent-home/.codex',
-      '/nonexistent-home/.config/cursor',
-      '/nonexistent-home/.cursor',
+      join(home, '.agents'),
+      join(home, '.claude'),
+      join(home, '.codex'),
+      join(home, '.config', 'cursor'),
+      join(home, '.cursor'),
     ]);
     // A parent that cannot be listed contributes no sibling homes.
     expect(
@@ -599,14 +613,16 @@ describe('repository-scan jobs', () => {
     });
   });
 
-  it('reports a missing directory, a file and an unreadable directory', async () => {
+  it('reports a missing directory and a file', async () => {
     const missing = await register(join(sources, 'missing'), 'local-directory');
     expect(await scan(missing.id)).toMatchObject({ ok: false, code: 'path-not-found' });
 
     writeFileSync(join(sources, 'file'), 'x');
     const file = await register(join(sources, 'file'), 'local-directory');
     expect(await scan(file.id)).toMatchObject({ ok: false, code: 'not-a-directory' });
+  });
 
+  posixOnly('reports an unreadable directory (chmod 000)', async () => {
     const locked = join(sources, 'locked');
     mkdirSync(locked);
     const unreadable = await register(locked, 'local-directory');
@@ -628,71 +644,75 @@ describe('repository-scan jobs', () => {
     });
   });
 
-  it('keeps the stored version of a skill it cannot read completely, or not at all', async () => {
-    const repo = buildRepository();
-    const repository = await register(repo, 'local-git');
-    await scan(repository.id);
-    const skillOccurrence = () =>
-      handle.sqlite
-        .prepare("select * from artifact_occurrences where path = '.agents/skills/review'")
-        .get();
-    const before = skillOccurrence();
-    expect(await handle.db.$count(schema.artifactVersions)).toBe(4);
+  // chmod 000 makes no directory unreadable on Windows.
+  posixOnly(
+    'keeps the stored version of a skill it cannot read completely, or not at all',
+    async () => {
+      const repo = buildRepository();
+      const repository = await register(repo, 'local-git');
+      await scan(repository.id);
+      const skillOccurrence = () =>
+        handle.sqlite
+          .prepare("select * from artifact_occurrences where path = '.agents/skills/review'")
+          .get();
+      const before = skillOccurrence();
+      expect(await handle.db.$count(schema.artifactVersions)).toBe(4);
 
-    // Changed content in a directory the scan cannot list: reading the rest of the skill would
-    // store a new, incomplete version and make it the latest.
-    writeFileSync(join(repo, '.agents/skills/review/templates/report.md'), '# Report v2\n');
-    writeFileSync(join(repo, 'AGENTS.md'), '# Repository rules v2\n');
-    const templates = join(repo, '.agents/skills/review/templates');
-    chmodSync(templates, 0o000);
-    try {
-      expect(await scan(repository.id)).toMatchObject({
-        ok: true,
-        discovered: 3,
-        createdVersions: 1,
-        errors: expect.arrayContaining([
-          {
-            path: '.agents/skills/review/SKILL.md',
-            code: 'read-failed',
-            message:
-              'Skill .agents/skills/review/SKILL.md is incomplete and was not discovered. Cannot read directory .agents/skills/review/templates (EACCES); its files were not scanned',
-          },
-        ]),
-      });
-    } finally {
-      chmodSync(templates, 0o755);
-    }
-    // Same version, same status, same last-seen time: a read failure is neither a change nor a
-    // removal.
-    expect(skillOccurrence()).toEqual(before);
-    expect(await handle.db.$count(schema.artifactVersions)).toBe(5);
+      // Changed content in a directory the scan cannot list: reading the rest of the skill would
+      // store a new, incomplete version and make it the latest.
+      writeFileSync(join(repo, '.agents/skills/review/templates/report.md'), '# Report v2\n');
+      writeFileSync(join(repo, 'AGENTS.md'), '# Repository rules v2\n');
+      const templates = join(repo, '.agents/skills/review/templates');
+      chmodSync(templates, 0o000);
+      try {
+        expect(await scan(repository.id)).toMatchObject({
+          ok: true,
+          discovered: 3,
+          createdVersions: 1,
+          errors: expect.arrayContaining([
+            {
+              path: '.agents/skills/review/SKILL.md',
+              code: 'read-failed',
+              message:
+                'Skill .agents/skills/review/SKILL.md is incomplete and was not discovered. Cannot read directory .agents/skills/review/templates (EACCES); its files were not scanned',
+            },
+          ]),
+        });
+      } finally {
+        chmodSync(templates, 0o755);
+      }
+      // Same version, same status, same last-seen time: a read failure is neither a change nor a
+      // removal.
+      expect(skillOccurrence()).toEqual(before);
+      expect(await handle.db.$count(schema.artifactVersions)).toBe(5);
 
-    // The directory that holds the skills cannot be listed: the skill is not even a candidate.
-    const skills = join(repo, '.agents/skills');
-    chmodSync(skills, 0o000);
-    try {
-      expect(await scan(repository.id)).toMatchObject({
-        ok: true,
-        discovered: 3,
-        createdVersions: 0,
-        errors: expect.arrayContaining([
-          {
-            path: '.agents/skills',
-            code: 'read-failed',
-            message: 'Cannot read directory .agents/skills (EACCES); its files were not scanned',
-          },
-        ]),
-      });
-    } finally {
-      chmodSync(skills, 0o755);
-    }
-    expect(skillOccurrence()).toEqual(before);
-    expect(await handle.db.$count(schema.artifactVersions)).toBe(5);
+      // The directory that holds the skills cannot be listed: the skill is not even a candidate.
+      const skills = join(repo, '.agents/skills');
+      chmodSync(skills, 0o000);
+      try {
+        expect(await scan(repository.id)).toMatchObject({
+          ok: true,
+          discovered: 3,
+          createdVersions: 0,
+          errors: expect.arrayContaining([
+            {
+              path: '.agents/skills',
+              code: 'read-failed',
+              message: 'Cannot read directory .agents/skills (EACCES); its files were not scanned',
+            },
+          ]),
+        });
+      } finally {
+        chmodSync(skills, 0o755);
+      }
+      expect(skillOccurrence()).toEqual(before);
+      expect(await handle.db.$count(schema.artifactVersions)).toBe(5);
 
-    // Readable again: the change becomes the next version.
-    expect(await scan(repository.id)).toMatchObject({ ok: true, createdVersions: 1 });
-    expect(skillOccurrence()).not.toEqual(before);
-  });
+      // Readable again: the change becomes the next version.
+      expect(await scan(repository.id)).toMatchObject({ ok: true, createdVersions: 1 });
+      expect(skillOccurrence()).not.toEqual(before);
+    },
+  );
 
   it('aborts a scan whose content exceeds the per-scan byte limit and writes nothing', async () => {
     const project = join(sources, 'project');

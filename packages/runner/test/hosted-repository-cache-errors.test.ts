@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +33,7 @@ import {
   scanHostedRepository,
   type HostedRepositoryOptions,
 } from '../src/index';
+import { CACHE_REMOVAL } from '../src/hosted-cache';
 import { FixtureRemote, fakeGit, fileTransport } from './support/hosted-fixtures';
 
 // Issue #57: errors of DirectiveBench's own cache below `<dataDir>/cache`. The file-system
@@ -53,6 +62,12 @@ vi.mock('../src/hosted-git', async (importOriginal) => {
 });
 
 const migrations = fileURLToPath(new URL('../../database/migrations', import.meta.url));
+/**
+ * Real git against fixture remotes, mostly through synchronous fixture commands: 1 to 2 s each on
+ * a Windows runner, up to 26 s on a slow one (issue #301), over vitest's 5 s default. Same limit
+ * as hosted-repository.test.ts (issue #232).
+ */
+const realGit = { timeout: 30_000 };
 const posixOnly = it.skipIf(process.platform === 'win32');
 // Root ignores directory permissions, so a read-only directory cannot make anything fail.
 const unprivilegedPosixOnly = it.skipIf(process.platform === 'win32' || process.getuid?.() === 0);
@@ -139,7 +154,7 @@ async function expectCacheFailure(
   });
 }
 
-describe('hosted registration with a cache that cannot be used', () => {
+describe('hosted registration with a cache that cannot be used', realGit, () => {
   unprivilegedPosixOnly(
     'rejects the URL with the fixed message when the cache cannot be created',
     async () => {
@@ -178,7 +193,7 @@ describe('hosted registration with a cache that cannot be used', () => {
   });
 });
 
-describe('hosted scan with a cache that cannot be used', () => {
+describe('hosted scan with a cache that cannot be used', realGit, () => {
   it('fails and records the error when the cache directories cannot be created', async () => {
     const repository = await registered(skills());
     rmSync(join(cacheDir(), 'repos'), { recursive: true });
@@ -255,6 +270,16 @@ describe('hosted scan with a cache that cannot be used', () => {
       await expectCacheFailure(await scan(repository), repository, 'EACCES');
     },
   );
+
+  it('deletes the cache of a failed step with retries for files Windows still holds open (issue #301)', async () => {
+    const repository = await registered(skills());
+    hooks.listingFails = true;
+    expect(await scan(repository)).toMatchObject({ ok: false });
+    // `rm` retries EPERM/EBUSY itself; a lone EPERM after git exited failed a Windows CI run.
+    expect(vi.mocked(fsPromises.rm)).toHaveBeenCalledWith(cacheOf(repository.id), CACHE_REMOVAL);
+    expect(CACHE_REMOVAL).toEqual({ recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    expect(existsSync(cacheOf(repository.id))).toBe(false);
+  });
 
   it('fails when the cache of a failed step cannot be deleted', async () => {
     const repository = await registered(skills());

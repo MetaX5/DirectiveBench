@@ -62,6 +62,8 @@ import {
 
 const migrations = fileURLToPath(new URL('../../database/migrations', import.meta.url));
 const posixOnly = it.skipIf(process.platform === 'win32');
+/** Windows has no POSIX permission bits: `statSync().mode` reports 0o666 there (issue #301). */
+const hasPosixModes = process.platform !== 'win32';
 /**
  * Every test here runs real git against a fixture remote, most of them over several commits and
  * scans: 1 to 1.5 s each under `taskset -c 0,1 pnpm test --force`, and one took 5.4 s on the
@@ -314,7 +316,7 @@ describe('registerHostedUrl', realGit, () => {
     // Registration downloads nothing: no cache exists yet, only the private layout.
     expect(readdirSync(join(cacheDir(), 'repos'))).toEqual([]);
     for (const dir of [cacheDir(), join(cacheDir(), 'repos'), join(cacheDir(), 'git-home')]) {
-      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      if (hasPosixModes) expect(statSync(dir).mode & 0o777).toBe(0o700);
     }
     expect(readdirSync(join(cacheDir(), 'git-home'))).toEqual([]);
     // The same repository again returns the existing row.
@@ -453,7 +455,7 @@ describe('scanHostedRepository', realGit, () => {
 
     // The cache: bare, private, and holding exactly the candidate blobs.
     const cache = cacheOf(repository.id);
-    expect(statSync(cache).mode & 0o777).toBe(0o700);
+    if (hasPosixModes) expect(statSync(cache).mode & 0o777).toBe(0o700);
     expect(readdirSync(cache).sort()).toEqual([
       'HEAD',
       'config',
@@ -711,7 +713,14 @@ describe('scanHostedRepository', realGit, () => {
         listing
           .trim()
           .split('\n')
-          .map((line) => line.split('\t')[0]),
+          .map((line) => line.split('\t')[0])
+          // git C-quotes a path with backslashes (Windows, issue #301): `file:"C:\\a\\b"`.
+          .map((origin = '') =>
+            origin.replace(
+              /^file:(".*")$/,
+              (_, quoted: string) => `file:${JSON.parse(quoted) as string}`,
+            ),
+          ),
       );
       expect([...seen].sort()).toEqual([...origins].sort());
     }
@@ -750,8 +759,12 @@ describe('scanHostedRepository', realGit, () => {
 
   it('reports symlinks at candidate paths, skips submodules and never fetches either', async () => {
     const remote = new FixtureRemote(remotes, 'acme', 'links', { 'AGENTS.md': '# Rules\n' });
-    execFileSync('ln', ['-s', '/etc/passwd', 'CLAUDE.md'], { cwd: remote.work });
-    remote.commit({});
+    // The link is committed as a tree entry (mode 120000), so no file-system link is needed and
+    // the fixture works where `ln -s` does not (Windows, issue #301).
+    const target = git(remote.work, ['hash-object', '-w', '--stdin'], '/etc/passwd').trim();
+    git(remote.work, ['update-index', '--add', '--cacheinfo', `120000,${target},CLAUDE.md`]);
+    git(remote.work, ['commit', '-q', '-m', 'link']);
+    git(remote.work, ['push', '-q', 'origin', 'HEAD:refs/heads/main']);
     // A submodule (gitlink) at a candidate path: a commit object, never a file to read.
     git(remote.work, [
       'update-index',
