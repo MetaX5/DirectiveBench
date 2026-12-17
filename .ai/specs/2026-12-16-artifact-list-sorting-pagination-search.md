@@ -3,7 +3,7 @@ id: SPEC-129
 title: Artifacts list sorting, pagination, content search, more filters and filter chips (issue 53)
 status: draft
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 category: feature
 related: [SPEC-101, SPEC-124, SPEC-125, SPEC-126, SPEC-006, SPEC-014]
 ---
@@ -413,3 +413,22 @@ share one PR; Phase 3 gets its own.
 
 - Compatibility filter (Q5), "Possible duplicates" filter (SPEC-126 §19), multi-value filters
   (Q8), page-size control (Q6), saved views, CLI list command changes.
+
+## Implementation status
+
+- **Phases 1, 2 and 4 implemented (verified on 2026-12-17, PR #325):**
+  - Database: `ArtifactListView`, `ARTIFACT_LIST_PAGE_SIZE` (50), `ArtifactListPage`, the
+    `format`, `tag`, `status` and `lifecycle` filters (default `active`), one `matchingListKeys`
+    for the page and the bulk ids, the latest run chosen once by `started_at`, then id, and
+    `withReadTransaction`. Verified by `packages/database/test/artifact-list-view.test.ts` and
+    `client.test.ts`, at 100 % coverage; NFR at 10,000 artifacts in
+    `artifact-list-scale.test.ts` (default 63 ms, sort by score 64 ms, last page 62 ms against a
+    300 ms budget).
+  - Web: sortable headers with `aria-sort`, the `Pagination` primitive, the new filter controls,
+    notices, the empty-state hint for missing artifacts, filter chips with Remove links and focus
+    handling, and bulk notes that cover every page. Verified by
+    `apps/web/test/artifact-list-view.test.ts`, `categories.test.ts`, `artifacts.test.ts` and
+    `apps/web/e2e/artifact-list.spec.ts` (full e2e 229 passed), Storybook (366 passed), a browser
+    QA agent (seven findings, all fixed with tests) and Codex review (approve).
+  - Not verified: a screen reader, Firefox and Safari.
+- **Phase 3 (search) not implemented.** It ships on its own PR; issue #53 stays open until then.
