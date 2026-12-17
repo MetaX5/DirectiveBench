@@ -10,10 +10,17 @@ import {
   openDatabase,
   refreshSourceFields,
   schema,
+  withReadTransaction,
   withTransaction,
   type DatabaseHandle,
 } from '../src/index';
-import { makeTempDir, migrationsFolder, useTestDatabase } from './support/test-database';
+import {
+  makeTempDir,
+  migrationsFolder,
+  openTestDatabase,
+  useTestDatabase,
+  type TestDatabase,
+} from './support/test-database';
 
 const { categories } = schema;
 
@@ -417,6 +424,92 @@ describe('withTransaction isolation on a shared connection', () => {
     await handle.db.insert(categories).values(categoryRow('raw'));
     handle.sqlite.exec('ROLLBACK');
     expect(await handle.db.$count(categories)).toBe(0);
+  });
+});
+
+describe('withReadTransaction', () => {
+  let test: TestDatabase;
+  let other: DatabaseHandle;
+  beforeEach(async () => {
+    test = await openTestDatabase();
+    other = openDatabase(join(test.dir, 'test.db'));
+  });
+  afterEach(() => {
+    other.close();
+    test.dispose();
+  });
+
+  async function count(handle: DatabaseHandle): Promise<number> {
+    return handle.db.$count(categories);
+  }
+
+  it('reads one snapshot while another connection commits a write', async () => {
+    const { handle } = test;
+    await handle.db.insert(categories).values(categoryRow('before'));
+    const seen = await withReadTransaction(handle, async (db) => {
+      const first = await db.$count(categories);
+      // The runner writes through its own connection; a DEFERRED reader does not block it.
+      await other.db.insert(categories).values(categoryRow('during'));
+      const second = await db.$count(categories);
+      return [first, second];
+    });
+    expect(seen).toEqual([1, 1]);
+    expect(await count(handle)).toBe(2);
+  });
+
+  it('makes a write on the same handle wait until the read ends, then run', async () => {
+    const { handle } = test;
+    const order: string[] = [];
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const read = withReadTransaction(handle, async (db) => {
+      order.push('read:start');
+      await gate;
+      const rows = await db.$count(categories);
+      order.push('read:end');
+      return rows;
+    });
+    const write = withTransaction(handle, async (db) => {
+      order.push('write');
+      await db.insert(categories).values(categoryRow('w'));
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    expect(await read).toBe(0);
+    await write;
+    expect(order).toEqual(['read:start', 'read:end', 'write']);
+    expect(await count(handle)).toBe(1);
+  });
+
+  it('ends the transaction and rethrows when the callback fails', async () => {
+    const { handle } = test;
+    const failure = new Error('read failed');
+    await expect(
+      withReadTransaction(handle, async (db) => {
+        await db.$count(categories);
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(handle.sqlite.isTransaction).toBe(false);
+  });
+
+  it('rejects nesting in either direction', async () => {
+    const { handle } = test;
+    await withReadTransaction(handle, async () => {
+      await expect(withTransaction(handle, async () => 'inner')).rejects.toThrow(
+        'withTransaction cannot be nested',
+      );
+      await expect(withReadTransaction(handle, async () => 'inner')).rejects.toThrow(
+        'withReadTransaction cannot be nested',
+      );
+    });
+    await withTransaction(handle, async () => {
+      await expect(withReadTransaction(handle, async () => 'inner')).rejects.toThrow(
+        'withReadTransaction cannot be nested',
+      );
+    });
   });
 });
 
