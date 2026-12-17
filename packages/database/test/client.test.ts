@@ -70,7 +70,7 @@ describe('openDatabase', () => {
         journal_mode: 'memory',
       });
       expect(existsSync(':memory:')).toBe(false);
-      expect((await migrateDatabase(handle, migrationsFolder)).applied).toBe(12);
+      expect((await migrateDatabase(handle, migrationsFolder)).applied).toBe(13);
       expect(tableNames(handle)).toContain('jobs');
     } finally {
       handle.close();
@@ -1503,6 +1503,114 @@ describe('additive migrations', () => {
   });
 });
 
+describe('migration 0012, the search index (SPEC-129 Q2, ADR 0016)', () => {
+  /** A migrations folder holding only the first `count` entries of the real journal. */
+  function partial(dir: string, count: number): string {
+    const journal = JSON.parse(
+      readFileSync(join(migrationsFolder, 'meta', '_journal.json'), 'utf8'),
+    ) as { entries: { tag: string }[] };
+    const entries = journal.entries.slice(0, count);
+    const folder = join(dir, `migrations-${count}`);
+    mkdirSync(join(folder, 'meta'), { recursive: true });
+    writeFileSync(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }));
+    for (const { tag } of entries) {
+      copyFileSync(join(migrationsFolder, `${tag}.sql`), join(folder, `${tag}.sql`));
+    }
+    return folder;
+  }
+  const searchRows = (handle: DatabaseHandle) =>
+    handle.sqlite
+      .prepare(
+        'select rowid as id, name, slug, description, tags, content from artifact_search order by rowid',
+      )
+      .all();
+  const searchObjects = (handle: DatabaseHandle) =>
+    handle.sqlite
+      .prepare(
+        "select type, name from sqlite_master where name like 'artifact_search%' or name = 'artifacts_source_version_idx' order by type, name",
+      )
+      .all()
+      .map((row) => `${String(row.type)} ${String(row.name)}`);
+
+  it('backfills an 0011 database, and the documented rollback drops it, leaving writes working', async () => {
+    const temp = makeTempDir();
+    const handle = openDatabase(join(temp.dir, 'data.db'));
+    try {
+      await migrateDatabase(handle, partial(temp.dir, 12));
+      const files = (...contents: string[]) =>
+        JSON.stringify(
+          contents.map((content, i) => ({ path: `f${i}.md`, sha256: 'h', size: 1, content })),
+        );
+      handle.sqlite.exec(
+        "insert into artifacts (id, slug, name, type, description, tags, source_version_id, created_at, updated_at) values ('art_a', 'alpha', 'Alpha', 'skill', 'First one', '[\"x y\",\"z\"]', 'artv_a', 't', 't'), ('art_b', 'beta', 'Beta', 'rule', null, '[]', null, 't', 't')",
+      );
+      handle.sqlite
+        .prepare(
+          "insert into artifact_versions (id, artifact_id, version, content_hash, format, primary_file, files, parsed_metadata, created_at) values ('artv_a', 'art_a', 1, 'h', 'skill-md', 'f0.md', ?, '{}', 't')",
+        )
+        .run(files('Body with \0 inside', 'Second file'));
+
+      // Up: the table, the triggers and the index, and every existing artifact backfilled.
+      expect((await migrateDatabase(handle, partial(temp.dir, 13))).applied).toBe(1);
+      expect(searchObjects(handle)).toEqual([
+        'index artifacts_source_version_idx',
+        'table artifact_search',
+        'table artifact_search_config',
+        'table artifact_search_content',
+        'table artifact_search_data',
+        'table artifact_search_docsize',
+        'table artifact_search_idx',
+        'trigger artifact_search_artifact_delete',
+        'trigger artifact_search_artifact_insert',
+        'trigger artifact_search_artifact_update',
+        'trigger artifact_search_version_insert',
+        'trigger artifact_search_version_update',
+      ]);
+      expect(searchRows(handle)).toEqual([
+        {
+          id: 1,
+          name: 'Alpha',
+          slug: 'alpha',
+          description: 'First one',
+          tags: 'x y\nz',
+          content: 'Body with \ufffd inside\nSecond file',
+        },
+        { id: 2, name: 'Beta', slug: 'beta', description: null, tags: null, content: null },
+      ]);
+
+      // Down, as the migration's header documents: the triggers first, then the table and the
+      // index, then forget the migration. Writes to artifacts work afterwards (a tag edit and a
+      // new artifact, as a scan would write), and the migration applies again.
+      handle.sqlite.exec(`
+        BEGIN;
+        DROP TRIGGER artifact_search_artifact_insert;
+        DROP TRIGGER artifact_search_artifact_update;
+        DROP TRIGGER artifact_search_artifact_delete;
+        DROP TRIGGER artifact_search_version_insert;
+        DROP TRIGGER artifact_search_version_update;
+        DROP TABLE artifact_search;
+        DROP INDEX artifacts_source_version_idx;
+        DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations);
+        COMMIT;
+      `);
+      expect(searchObjects(handle)).toEqual([]);
+      handle.sqlite.exec(`update artifacts set tags = '["w"]' where id = 'art_b'`);
+      handle.sqlite.exec(
+        "insert into artifacts (id, slug, name, type, created_at, updated_at) values ('art_c', 'gamma', 'Gamma', 'skill', 't', 't')",
+      );
+      expect((await migrateDatabase(handle, partial(temp.dir, 13))).applied).toBe(1);
+      expect(searchRows(handle).map((row) => [row.slug, row.tags])).toEqual([
+        ['alpha', 'x y\nz'],
+        ['beta', 'w'],
+        ['gamma', null],
+      ]);
+    } finally {
+      handle.close();
+      temp.dispose();
+    }
+  });
+});
+
 describe('schema', () => {
   const getHandle = useTestDatabase();
 
@@ -1511,8 +1619,19 @@ describe('schema', () => {
 
   it('declares the same foreign keys and indexes as the migrated database', () => {
     const handle = getHandle();
+    // `artifact_search` is a derived FTS5 index Drizzle cannot model (migration 0012, SPEC-129
+    // Q2): the virtual table and its five shadow tables.
+    const search = [
+      'artifact_search',
+      'artifact_search_config',
+      'artifact_search_content',
+      'artifact_search_data',
+      'artifact_search_docsize',
+      'artifact_search_idx',
+    ];
+    expect(tableNames(handle).filter((name) => name.startsWith('artifact_search'))).toEqual(search);
     expect(tables.map((t) => getTableName(t)).sort()).toEqual(
-      tableNames(handle).filter((name) => !name.startsWith('__')),
+      tableNames(handle).filter((name) => !name.startsWith('__') && !search.includes(name)),
     );
     for (const table of tables) {
       const config = getTableConfig(table);
