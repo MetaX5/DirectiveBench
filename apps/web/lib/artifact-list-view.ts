@@ -8,6 +8,7 @@ import {
   type ArtifactListSort,
   type ArtifactListView,
 } from '@directivebench/database';
+import { DISPLAY_STATUSES, type DisplayStatus } from '@directivebench/core/display-status';
 import { z } from 'zod';
 import {
   ARTIFACT_LIST_PARAMS,
@@ -15,6 +16,7 @@ import {
   type ParsedParams,
   type SearchParams,
 } from './artifacts';
+import { DISPLAY_STATUS_LABELS } from './run-status';
 import { formatCount } from './utils';
 
 const viewParamSchemas = {
@@ -173,4 +175,119 @@ export function paginationModel(
 export function pageNotice(list: Pick<ArtifactListPage, 'page' | 'requestedPage'>): string | null {
   if (list.requestedPage <= list.page) return null;
   return `Page ${formatCount(list.requestedPage)} does not exist; showing page ${formatCount(list.page)}, the last.`;
+}
+
+/** The "Show" select (SPEC-129 Q4): the empty value is the default, active artifacts. */
+export const LIFECYCLE_OPTIONS: readonly { value: '' | 'missing' | 'all'; label: string }[] = [
+  { value: '', label: 'Active' },
+  { value: 'missing', label: 'Missing' },
+  { value: 'all', label: 'All' },
+];
+
+/** The "Evaluation status" select: every display status, labelled as its badge reads. */
+export const STATUS_OPTIONS: readonly { value: DisplayStatus; label: string }[] =
+  DISPLAY_STATUSES.map((value) => ({ value, label: DISPLAY_STATUS_LABELS[value] }));
+
+/** The empty state's pointer to missing artifacts the default lifecycle hides (SPEC-129). */
+export interface MissingMatchesHint {
+  /** "No active artifacts match. 3 missing artifacts match:" */
+  text: string;
+  linkText: string;
+  /** The same list with `lifecycle=all`. */
+  href: string;
+}
+
+/**
+ * The hint for an empty list under the default lifecycle when missing artifacts match the same
+ * filters (also a registry that holds only missing artifacts); null otherwise.
+ */
+export function missingMatchesHint(
+  filter: ArtifactListFilter,
+  view: ArtifactListView,
+  missingCount: number,
+): MissingMatchesHint | null {
+  if (filter.lifecycle !== undefined || missingCount === 0) return null;
+  const matches = missingCount === 1 ? 'missing artifact matches' : 'missing artifacts match';
+  return {
+    text: `No active artifacts match. ${formatCount(missingCount)} ${matches}:`,
+    linkText: 'show all',
+    href: artifactListHref({ ...filter, lifecycle: 'all' }, { ...view, page: undefined }),
+  };
+}
+
+/** The fragment of the chip list, where focus lands after a chip is removed (SPEC-129 UI/UX). */
+export const FILTER_CHIPS_ID = 'filters';
+/** The filter form's fragment, the focus target once no chip is left. */
+export const FILTER_FORM_ID = 'artifact-filters';
+
+const FILTER_LABELS: Record<keyof ArtifactListFilter, string> = {
+  q: 'Search',
+  type: 'Type',
+  category: 'Category',
+  repository: 'Repository',
+  format: 'Format',
+  tag: 'Tag',
+  status: 'Evaluation status',
+  lifecycle: 'Show',
+};
+
+/** One applied filter under the form, with a link that removes it (SPEC-129 Phase 4). */
+export interface FilterChip {
+  name: keyof ArtifactListFilter;
+  /** "Type: skill". */
+  label: string;
+  /** "Remove filter Type: skill". */
+  removeLabel: string;
+  /** The same list without this filter, on page 1, in the same order. */
+  removeHref: string;
+}
+
+/**
+ * The chips of the applied filters, in `ARTIFACT_LIST_PARAMS` order. A value reads as its select
+ * shows it: repositories and categories through their option labels (a shared repository name
+ * adds its provider), statuses and lifecycles through their labels. The default lifecycle is no
+ * filter and gets no chip. Each remove link keeps the other filters and the order, drops the page
+ * and ends in the fragment that receives focus.
+ */
+export function filterChips(
+  filter: ArtifactListFilter,
+  view: ArtifactListView,
+  options: {
+    repositories: readonly { value: string; label: string }[];
+    categories: readonly { value: string; label: string }[];
+  },
+): FilterChip[] {
+  const optionLabel = (list: readonly { value: string; label: string }[], value: string) =>
+    list.find((option) => option.value === value)?.label ?? value;
+  const valueLabel = (name: keyof ArtifactListFilter, value: string): string => {
+    switch (name) {
+      case 'repository':
+        return optionLabel(options.repositories, value);
+      case 'category':
+        return optionLabel(options.categories, value);
+      case 'status':
+        return optionLabel(STATUS_OPTIONS, value);
+      case 'lifecycle':
+        return optionLabel(LIFECYCLE_OPTIONS, value);
+      default:
+        return value;
+    }
+  };
+  const applied = ARTIFACT_LIST_PARAMS.filter((name) => filter[name] !== undefined);
+  const order = { sort: view.sort, dir: view.dir };
+  return applied.map((name) => {
+    const rest: ArtifactListFilter = { ...filter };
+    delete rest[name];
+    const label = `${FILTER_LABELS[name]}: ${valueLabel(name, filter[name] as string)}`;
+    return {
+      name,
+      label,
+      removeLabel: `Remove filter ${label}`,
+      removeHref: artifactListHref(
+        rest,
+        order,
+        `#${applied.length > 1 ? FILTER_CHIPS_ID : FILTER_FORM_ID}`,
+      ),
+    };
+  });
 }
