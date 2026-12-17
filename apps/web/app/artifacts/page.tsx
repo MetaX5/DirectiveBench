@@ -6,6 +6,7 @@ import {
   listArtifacts,
   listCategories,
   listRepositories,
+  MIN_CONTENT_SEARCH_LENGTH,
   withReadTransaction,
   type ArtifactListItem,
   type ArtifactListSort,
@@ -170,7 +171,8 @@ export default async function ArtifactsPage({
                 name="q"
                 defaultValue={filter.q ?? ''}
                 maxLength={MAX_SEARCH_LENGTH}
-                placeholder="Name or description"
+                placeholder="Name, tag or content"
+                aria-describedby="search-hint"
                 className="w-56"
               />
             </label>
@@ -261,6 +263,10 @@ export default async function ArtifactsPage({
               </Link>
             ) : null}
           </form>
+          {/* SPEC-129 Q2: shorter queries match name, slug, description and tags only. */}
+          <p id="search-hint" className="-mt-2 mb-4 text-ui text-muted-foreground">
+            Content is searched from {MIN_CONTENT_SEARCH_LENGTH} characters.
+          </p>
           <FocusFragment targets={FOCUS_TARGETS} state={artifactListHref(filter, view)} />
           {chips.length > 0 ? (
             // Focus lands here after a chip's Remove link (its URL ends in #filters).

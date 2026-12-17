@@ -161,6 +161,30 @@ test.describe.serial('artifacts list sorting, pagination, filters and chips (SPE
     ).toHaveAttribute('aria-sort', 'descending');
   });
 
+  test('search finds a word only in the content and explains the 3-character rule (SPEC-129 Phase 3)', async ({
+    page,
+  }) => {
+    await page.goto('/artifacts');
+    const search = page.getByRole('textbox', { name: 'Search' });
+    await expect(search).toHaveAttribute('placeholder', 'Name, tag or content');
+    await expect(search).toHaveAccessibleDescription('Content is searched from 3 characters.');
+    // "allow-list" is only in the demo skill's SKILL.md body, not in its name or description.
+    await search.fill('allow-list');
+    await search.press('Enter');
+    await expect(page).toHaveURL(/q=allow-list/);
+    const rows = page.locator('tbody tr td:first-child a');
+    await expect(rows).toHaveText([DEMO_ARTIFACT]);
+    // The bulk row counts what the search found.
+    await expect(
+      page.getByTestId('bulk-category').getByText('Category for the 1 listed artifact'),
+    ).toBeVisible();
+    // A control character is never searched: ignored and named, not a page error.
+    await page.goto('/artifacts?q=allow%0Alist');
+    await expect(page.getByTestId('filter-notice')).toHaveText(
+      'Ignored invalid value in the URL: q.',
+    );
+  });
+
   test('the bulk category action counts and changes every page', async ({ page }) => {
     await page.goto(`${listUrl}&sort=name&dir=desc&page=2`);
     const area = page.getByTestId('bulk-category');
