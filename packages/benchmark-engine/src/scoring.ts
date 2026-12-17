@@ -294,35 +294,5 @@ export function summarize(runs: readonly RunOutcome[], options: SummarizeOptions
   };
 }
 
-export const DISPLAY_STATUSES = [
-  'passed',
-  'failed',
-  'regression',
-  'unstable',
-  'error',
-  'not-tested',
-  'not-comparable',
-] as const;
-export type DisplayStatus = (typeof DISPLAY_STATUSES)[number];
-
-/** Maps a stored verdict/outcome to the status shown in listings and detail views. */
-export function displayStatus(
-  verdict: string | null | undefined,
-  candidateOutcome: string | null | undefined,
-): DisplayStatus {
-  switch (verdict) {
-    case undefined:
-    case null:
-      return 'not-tested';
-    case 'error':
-      return 'error';
-    case 'not-comparable':
-      return 'not-comparable';
-    case 'unstable':
-      return 'unstable';
-    case 'regressed':
-      return 'regression';
-    default:
-      return candidateOutcome === 'passed' ? 'passed' : 'failed';
-  }
-}
+// Display statuses live in core (SPEC-129) so the database package can derive them too.
+export { DISPLAY_STATUSES, displayStatus, type DisplayStatus } from '@directivebench/core';
