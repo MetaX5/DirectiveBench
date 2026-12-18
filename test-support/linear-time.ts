@@ -126,7 +126,7 @@ export type Clock = () => number;
  * samples of large inputs. `process.threadCpuUsage` exists from Node.js 23.9 (CI runs 24); older
  * versions fall back to the process-wide figure.
  */
-const hasThreadClock = typeof process.threadCpuUsage === 'function';
+export const hasThreadClock = typeof process.threadCpuUsage === 'function';
 const threadCpuMs: Clock = hasThreadClock
   ? () => cpuMs(process.threadCpuUsage())
   : () => cpuMs(process.cpuUsage());

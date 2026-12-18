@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   expectLinearTime,
+  hasThreadClock,
   LINEAR_SIZE_STEP,
   LINEAR_TIME_TEST_TIMEOUT_MS,
   linearTimeRatio,
@@ -64,13 +65,20 @@ describe('expectLinearTime', () => {
     LINEAR_TIME_TEST_TIMEOUT_MS,
   );
 
-  it(
+  // Only where `MAX_LINEAR_RATIO` is the bound for synchronous code. Without a thread clock
+  // (Node.js before 23.9, so the oldest supported Node, 22.16) the bound is
+  // `MAX_LINEAR_RATIO_WITHOUT_THREAD_CLOCK` and N^1.5 growth is not caught there by design; this
+  // control measured 2.3 and 2.6 on that CI job (issue #330).
+  it.skipIf(!hasThreadClock)(
     'fails N^1.5 code',
     async () => {
+      // The baseline is the linear pass the N^1.5 code repeats, so both sides do the same work per
+      // character and the ratio is the bare √32 growth (about 5.7), with no allocation or
+      // per-call cost of `textBaseline` in the baseline to narrow the margin over the bound.
       const superlinear = {
         build: words,
         run: countSpacesRepeatedly,
-        baseline: textBaseline,
+        baseline: countSpaces,
         size: 32_000,
       };
       expect(await linearTimeRatio(superlinear)).toBeGreaterThan(MAX_LINEAR_RATIO);
